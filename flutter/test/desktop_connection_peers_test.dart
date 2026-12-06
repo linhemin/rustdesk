@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart' hide isWindows, isMacOS;
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:rustdesk_ui/device_card.dart';
+import 'package:rustdesk_ui/workspace_navigation.dart';
 
 class _Binding extends Fake implements RustdeskImpl {
   String deviceProfiles = '';
@@ -159,24 +160,14 @@ void main() {
       tester.view.physicalSize = const Size(760, 590);
       await settle();
     }
-    final modes = [
-      'Control Remote Desktop',
-      'Transfer file',
-      'Terminal',
-      'View camera'
-    ];
-    for (var i = 0; i < modes.length; i++) {
-      await tester.tap(find.text(modes[i]).first);
-      await settle();
-      await tester.tap(find.text('Studio Mac'));
-      await settle();
-      expect(requests.length, i + 1);
-      final request = requests.last;
-      expect(request['id'], '123456789');
-      expect(request['isFileTransfer'], i == 1);
-      expect(request['isTerminal'], i == 2);
-      expect(request['isViewCamera'], i == 3);
-    }
+    expect(find.byType(SessionModePicker), findsNothing);
+    await tester.tap(find.text('Studio Mac'));
+    await settle();
+    expect(requests.length, 1);
+    expect(requests.last['id'], '123456789');
+    expect(requests.last['isFileTransfer'], isFalse);
+    expect(requests.last['isTerminal'], isFalse);
+    expect(requests.last['isViewCamera'], isFalse);
     for (final action in [
       ('Transfer file', true, false),
       ('Terminal', false, true),
@@ -224,6 +215,24 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, 'Connect'));
     await settle();
     expect(requests.last['id'], '987654321');
+    expect(requests.last['isFileTransfer'], isFalse);
+    expect(requests.last['isTerminal'], isFalse);
+    expect(requests.last['isViewCamera'], isFalse);
+    for (final mode in [
+      ('Control Remote Desktop', false, false, false),
+      ('Transfer file', true, false, false),
+      ('Terminal (beta)', false, true, false),
+      ('View camera', false, false, true),
+    ]) {
+      await tester.tap(find.byTooltip('More'));
+      await settle();
+      await tester.tap(find.text(mode.$1).last);
+      await settle();
+      expect(requests.last['id'], '987654321');
+      expect(requests.last['isFileTransfer'], mode.$2);
+      expect(requests.last['isTerminal'], mode.$3);
+      expect(requests.last['isViewCamera'], mode.$4);
+    }
     expect(gFFI.userModel.isLogin, isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));

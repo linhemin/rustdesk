@@ -214,12 +214,16 @@ class _PeerTabPageState extends State<PeerTabPage>
                                         .textTheme
                                         .labelLarge
                                         ?.copyWith(
+                                            fontSize: 13,
+                                            fontWeight: selected
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
                                             color: selected
                                                 ? Theme.of(context)
                                                     .colorScheme
                                                     .onSurface
                                                 : Theme.of(context).hintColor)),
-                              ]).paddingSymmetric(horizontal: 8)
+                              ]).paddingSymmetric(horizontal: 10)
                             : Icon(model.tabIcon(t), color: color)
                                 .paddingSymmetric(horizontal: 4),
                       ).paddingSymmetric(horizontal: 4),
