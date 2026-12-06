@@ -3316,14 +3316,15 @@ impl Connection {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
-            if !lr.same_account_grant.is_empty() {
+            if !lr.same_account_grant.is_empty()
+                && (password::approve_mode() != ApproveMode::Click || allow_logon_screen_password)
+            {
                 if crate::hbbs_http::same_account::verify_same_account_grant(
                     &lr.same_account_grant,
                     &lr.my_id,
                 )
                 .await
                 {
-                    self.require_2fa.take();
                     if !self.send_logon_response_and_keep_alive().await {
                         return false;
                     }
