@@ -5770,10 +5770,15 @@ pub async fn handle_hash(
         return true;
     }
 
+    let mut same_account_grant: Option<String> = None;
     let password = if password.is_empty() {
-        // login without password, the remote side can click accept
         if !request_approval {
-            interface.msgbox("input-password", "Password Required", "", "");
+            let peer_id = lc.read().unwrap().id.clone();
+            same_account_grant =
+                crate::hbbs_http::same_account::request_same_account_grant(&peer_id).await;
+            if same_account_grant.is_none() {
+                interface.msgbox("input-password", "Password Required", "", "");
+            }
         }
         Vec::new()
     } else {
@@ -5792,11 +5797,12 @@ pub async fn handle_hash(
         );
     }
 
-    if let Err(error) = send_login(
+    if let Err(error) = send_login_with_grant(
         lc.clone(),
         String::new(),
         String::new(),
         password,
+        same_account_grant,
         trust,
         peer,
     )
@@ -5851,10 +5857,27 @@ async fn send_login(
     trust: &mut crate::trusted_devices::client::Session,
     peer: &mut Stream,
 ) -> ResultType<()> {
-    let msg_out = lc
+    send_login_with_grant(lc, os_username, os_password, password, None, trust, peer).await
+}
+
+async fn send_login_with_grant(
+    lc: Arc<RwLock<LoginConfigHandler>>,
+    os_username: String,
+    os_password: String,
+    password: Vec<u8>,
+    same_account_grant: Option<String>,
+    trust: &mut crate::trusted_devices::client::Session,
+    peer: &mut Stream,
+) -> ResultType<()> {
+    let mut msg_out = lc
         .read()
         .unwrap()
         .create_login_msg(os_username, os_password, password);
+    if let Some(grant) = same_account_grant {
+        if let Some(message::Union::LoginRequest(lr)) = msg_out.union.as_mut() {
+            lr.same_account_grant = grant;
+        }
+    }
     let msg_out = trust.login(msg_out).await?;
     peer.send(&msg_out).await
 }

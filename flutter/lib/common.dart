@@ -29,6 +29,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
 import '../consts.dart';
+import 'common/widgets/login.dart';
 import 'common/widgets/overlay.dart';
 import 'common/widgets/network_tools_dialogs.dart';
 import 'common/relay_servers.dart';
@@ -2647,6 +2648,11 @@ connectMainDesktop(String id,
 /// If [isFileTransfer], starts a session only for file transfer.
 /// If [isViewCamera], starts a session only for view camera.
 /// If [isTcpTunneling], starts a session only for tcp tunneling.
+bool isDirectIpTarget(String id) {
+  final target = id.trim();
+  return target.contains('.') || target.contains(':');
+}
+
 /// If [isRDP], starts a session only for rdp.
 connect(BuildContext context, String id,
     {bool isFileTransfer = false,
@@ -2673,6 +2679,15 @@ connect(BuildContext context, String id,
     } catch (_) {}
   }
   id = id.replaceAll(' ', '');
+  if (!isWeb &&
+      !isDirectIpTarget(id) &&
+      gFFI.userModel.requireLogin &&
+      !gFFI.userModel.isLogin &&
+      !bind.isDisableAccount()) {
+    showToast(translate('Please sign in to connect through this ID server'));
+    loginDialog();
+    return;
+  }
   final oldId = id;
   id = await bind.mainHandleRelayId(id: id);
   forceRelay = id != oldId || forceRelay;

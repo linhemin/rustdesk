@@ -10,8 +10,10 @@ import 'package:get/get.dart';
 import '../common.dart';
 import '../common/hbbs/account_server.dart';
 import '../utils/http_service.dart' as http;
+import 'account_sync_model.dart';
 import 'model.dart';
 import 'owned_devices_model.dart';
+import 'peer_model.dart';
 import 'platform_model.dart';
 
 bool refreshingUser = false;
@@ -45,8 +47,22 @@ class UserModel {
   }
 
   WeakReference<FFI> parent;
+  late final AccountSyncService syncService;
+
+  Rx<ServerPolicy> get serverPolicy => syncService.policy;
+  bool get requireLogin => syncService.policy.value.requireLogin;
+  bool get allowRegistration => syncService.policy.value.allowRegistration;
 
   UserModel(this.parent) {
+    syncService = AccountSyncService(
+      onRemarkUpdated: _applySyncedRemark,
+      onDevicesUpdated: () => refreshOwnedDevices(force: true),
+      onAbUpdated: () async {
+        await parent.target?.abModel
+            .pullAb(force: ForcePullAb.current, quiet: true);
+      },
+      onUnauthorized: () => reset(resetOther: true),
+    );
     userName.listen((p0) {
       // When user name becomes empty, show login button
       // When user name becomes non-empty:
@@ -54,6 +70,60 @@ class UserModel {
       //  For login success, should clear network error
       networkError.value = '';
     });
+  }
+
+  Future<ServerPolicy?> refreshServerPolicy({String? apiServer}) async {
+    final url = apiServer ?? await bind.mainGetApiServer();
+    return syncService.fetchServerInfo(url);
+  }
+
+  void _applySyncedRemark(SyncedRemark remark) {
+    if (remark.peerId.isEmpty) return;
+    ownedDevices.applyRemark(
+      remark.peerId,
+      alias: remark.alias,
+      note: remark.note,
+    );
+    parent.target?.abModel.applyRemark(
+      remark.peerId,
+      alias: remark.alias,
+      note: remark.note,
+    );
+    parent.target?.groupModel.applyRemark(
+      remark.peerId,
+      alias: remark.alias,
+      note: remark.note,
+    );
+    platformFFI.tryHandle({
+      'name': Peers.cbApplyRemark,
+      'peer_id': remark.peerId,
+      'alias': remark.alias,
+      'note': remark.note,
+    });
+    if (!isWeb) {
+      unawaited(
+        bind.mainSetPeerAlias(id: remark.peerId, alias: remark.alias),
+      );
+    }
+  }
+
+  Future<void> syncPeerRemark({
+    required String peerId,
+    String? alias,
+    String? note,
+  }) async {
+    if (!isLogin || peerId.trim().isEmpty) return;
+    final token = bind.mainGetLocalOption(key: 'access_token');
+    if (token.isEmpty) return;
+    final server = await readAccountServer();
+    if (server.apiServer.isEmpty) return;
+    await syncService.pushRemark(
+      apiServer: server.apiServer,
+      token: token,
+      peerId: peerId,
+      alias: alias,
+      note: note,
+    );
   }
 
   Future<AccountLoginAttempt> beginLogin() async => (
@@ -73,6 +143,7 @@ class UserModel {
 
   Future<void> validateStoredAccount() async {
     if (isWeb) return;
+    unawaited(refreshServerPolicy());
     if (bind.mainGetLocalOption(key: 'access_token').isEmpty) {
       parent.target?.peerTabModel.showGuestDevices();
       return;
@@ -90,7 +161,9 @@ class UserModel {
     try {
       await bind.mainAccountAuthCancel();
       await reset(resetOther: true);
+      syncService.resetPolicy();
       await save();
+      unawaited(refreshServerPolicy());
     } finally {
       _changingServer = false;
     }
@@ -188,6 +261,7 @@ class UserModel {
         if (generation != _accountGeneration) return;
         await _parseAndUpdateUser(user, generation);
         if (!wasLoggedIn && isLogin) parent.target?.peerTabModel.showOwnedDevices();
+        syncService.start(apiServer: url, token: token);
       });
     } catch (e) {
       if (generation != _accountGeneration) return;
@@ -233,6 +307,7 @@ class UserModel {
     displayName.value = '';
     avatar.value = '';
     isAdmin.value = false;
+    syncService.stop();
     ownedDevices.reset();
     parent.target?.peerTabModel.showGuestDevices();
     await _writeAccount(() async {
@@ -357,7 +432,34 @@ class UserModel {
       } else {
         refreshCurrentUser();
       }
+      unawaited(refreshServerPolicy(apiServer: attempt.server.apiServer));
+      syncService.start(apiServer: attempt.server.apiServer, token: token);
     });
+  }
+
+  Future<LoginResponse> register(
+      LoginRequest loginRequest, AccountLoginAttempt attempt) async {
+    await requireCurrentServer(attempt);
+    final url = attempt.server.apiServer;
+    final resp = await http.post(Uri.parse('$url/api/register'),
+        body: jsonEncode(loginRequest.toJson()));
+
+    final Map<String, dynamic> body;
+    try {
+      body = jsonDecode(decode_http_response(resp));
+    } catch (e) {
+      debugPrint("register: jsonDecode resp body failed: ${e.toString()}");
+      rethrow;
+    }
+    if (resp.statusCode != 200) {
+      throw RequestException(resp.statusCode, body['error'] ?? '');
+    }
+    if (body['error'] != null) {
+      throw RequestException(0, body['error']);
+    }
+
+    await requireCurrentServer(attempt);
+    return LoginResponse.fromJson(body);
   }
 
   /// Throws on network failures, non-success responses, and invalid response

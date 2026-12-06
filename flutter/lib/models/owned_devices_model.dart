@@ -32,6 +32,26 @@ class OwnedDevicesModel {
     platformFFI.tryHandle({'name': _loadEvent});
   }
 
+  bool applyRemark(String peerId, {String? alias, String? note}) {
+    var changed = false;
+    for (final device in _devices) {
+      if (device.id != peerId) continue;
+      if (alias != null && device.alias != alias) {
+        device.alias = alias;
+        changed = true;
+      }
+      if (note != null && device.note != note) {
+        device.note = note;
+        changed = true;
+      }
+    }
+    if (changed) {
+      _devices.refresh();
+      peers.applyRemark(peerId, alias: alias, note: note);
+    }
+    return changed;
+  }
+
   Future<void> pull({
     required String apiServer,
     required String token,
