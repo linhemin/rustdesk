@@ -2681,6 +2681,7 @@ connect(BuildContext context, String id,
   id = id.replaceAll(' ', '');
   if (!isWeb &&
       !isDirectIpTarget(id) &&
+      !id.toLowerCase().endsWith('@public') &&
       gFFI.userModel.requireLogin &&
       !gFFI.userModel.isLogin &&
       !bind.isDisableAccount()) {
