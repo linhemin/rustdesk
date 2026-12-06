@@ -1374,9 +1374,9 @@ class _GeneralState extends State<_General> {
       return const Offstage();
     }
 
-    builder(devices, currentDevice, setDevice) {
-      final list = devices.whereType<String>().toList();
-      final virtualMic = list.firstWhereOrNull((d) {
+    Widget builder(List<String> devices, String currentDevice,
+        AudioINputSetDevice setDevice) {
+      final virtualMic = devices.firstWhereOrNull((d) {
         final lower = d.toLowerCase();
         return lower.contains('vb-cable') ||
             lower.contains('cable input') ||

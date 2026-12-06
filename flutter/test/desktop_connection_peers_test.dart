@@ -15,6 +15,7 @@ import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_test/flutter_test.dart' hide isWindows, isMacOS;
+import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:rustdesk_ui/device_card.dart';
 
@@ -29,12 +30,19 @@ class _Binding extends Fake implements RustdeskImpl {
         #mainHandleRelayId => Future.value(call.namedArguments[#id] as String),
         #mainGetLastRemoteId => Future.value(''),
         #mainIsUsingPublicServer => Future.value(false),
+        #mainGetCommon => Future.value('true'),
+        #mainGetOption => Future.value(''),
+        #mainGetSoundInputs => Future.value(['CABLE Output']),
+        #mainVideoSaveDirectory => '',
         #isDisableAb ||
         #isDisableAccount ||
         #isDisableGroupPanel ||
+        #isDisableSettings ||
         #isCustomClient ||
         #isIncomingOnly ||
         #isOutgoingOnly ||
+        #mainAudioSupportLoopback ||
+        #mainIsInstalled ||
         #mainIsOptionFixed =>
           false,
         #getLocalFlutterOption => switch (call.namedArguments[#k]) {
@@ -65,6 +73,25 @@ class _RouteObserver extends NavigatorObserver {
 }
 
 void main() {
+  testWidgets('audio settings render when an input device is available',
+      (tester) async {
+    isTest = true;
+    platformFFI.setBindingForTesting(_Binding());
+    Get.put(false.obs, tag: 'stop-service');
+    addTearDown(() => Get.delete<RxBool>(tag: 'stop-service'));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: MyTheme.darkTheme,
+      home: DesktopSettingPage(initialTabkey: SettingsTabKey.audio),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Audio Input Device'), findsOneWidget);
+    expect(find.text('Audio mode: CABLE Output'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('autocomplete survives closing another connection input', () async {
     isTest = true;
     platformFFI.setBindingForTesting(_Binding());
