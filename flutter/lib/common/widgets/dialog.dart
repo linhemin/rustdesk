@@ -2398,6 +2398,9 @@ void editAbPeerNoteDialog(String id) {
         isInProgress = true;
       });
       await gFFI.abModel.changeNote(id: id, note: controller.text);
+      unawaited(
+        gFFI.userModel.syncPeerRemark(peerId: id, note: controller.text),
+      );
       close();
     }
 

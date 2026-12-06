@@ -183,6 +183,7 @@ class Peers extends ChangeNotifier {
   final GetInitPeers? getInitPeers;
   UpdateEvent event = UpdateEvent.load;
   static const _cbQueryOnlines = 'callback_query_onlines';
+  static const cbApplyRemark = 'apply_peer_remark';
 
   Peers(
       {required this.name,
@@ -195,13 +196,43 @@ class Peers extends ChangeNotifier {
     platformFFI.registerEventHandler(loadEvent, name, (evt) async {
       _updatePeers(evt);
     });
+    platformFFI.registerEventHandler(cbApplyRemark, name, (evt) async {
+      final peerId = evt['peer_id']?.toString() ?? '';
+      if (peerId.isEmpty) return;
+      applyRemark(
+        peerId,
+        alias: evt['alias'] is String ? evt['alias'] as String : null,
+        note: evt['note'] is String ? evt['note'] as String : null,
+      );
+    });
   }
 
   @override
   void dispose() {
     platformFFI.unregisterEventHandler(_cbQueryOnlines, name);
     platformFFI.unregisterEventHandler(loadEvent, name);
+    platformFFI.unregisterEventHandler(cbApplyRemark, name);
     super.dispose();
+  }
+
+  bool applyRemark(String peerId, {String? alias, String? note}) {
+    var changed = false;
+    for (final peer in peers) {
+      if (peer.id != peerId) continue;
+      if (alias != null && peer.alias != alias) {
+        peer.alias = alias;
+        changed = true;
+      }
+      if (note != null && peer.note != note) {
+        peer.note = note;
+        changed = true;
+      }
+    }
+    if (changed) {
+      event = UpdateEvent.load;
+      notifyListeners();
+    }
+    return changed;
   }
 
   Peer getByIndex(int index) {

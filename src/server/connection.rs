@@ -3316,6 +3316,28 @@ impl Connection {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
+            if !lr.same_account_grant.is_empty()
+                && (password::approve_mode() != ApproveMode::Click || allow_logon_screen_password)
+            {
+                if crate::hbbs_http::same_account::verify_same_account_grant(
+                    &lr.same_account_grant,
+                    &lr.my_id,
+                )
+                .await
+                {
+                    if !self.send_logon_response_and_keep_alive().await {
+                        return false;
+                    }
+                    self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), self.authorized);
+                    return true;
+                } else if lr.password.is_empty() {
+                    self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
+                        .await;
+                    self.try_start_cm(lr.my_id, lr.my_name, false);
+                    return true;
+                }
+            }
+
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {

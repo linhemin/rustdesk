@@ -36,6 +36,26 @@ class GroupModel {
         loadEvent: LoadEvent.group);
   }
 
+  bool applyRemark(String peerId, {String? alias, String? note}) {
+    var changed = false;
+    for (final peer in peers) {
+      if (peer.id != peerId) continue;
+      if (alias != null && peer.alias != alias) {
+        peer.alias = alias;
+        changed = true;
+      }
+      if (note != null && peer.note != note) {
+        peer.note = note;
+        changed = true;
+      }
+    }
+    if (changed) {
+      peers.refresh();
+      peersModel.applyRemark(peerId, alias: alias, note: note);
+    }
+    return changed;
+  }
+
   Future<void> pull({force = true, quiet = false}) async {
     if (bind.isDisableGroupPanel()) return;
     if (!gFFI.userModel.isLogin || groupLoading.value) return;

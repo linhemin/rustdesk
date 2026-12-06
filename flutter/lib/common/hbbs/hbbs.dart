@@ -81,7 +81,10 @@ class PeerPayload {
   String user = '';
   String user_name = '';
   String? device_group_name;
+  String alias = '';
   String note = '';
+  bool online = false;
+  bool sameAccount = false;
 
   PeerPayload.fromJson(Map<String, dynamic> json)
       : id = json['id'] ?? '',
@@ -90,18 +93,24 @@ class PeerPayload {
         user = json['user'] ?? '',
         user_name = json['user_name'] ?? '',
         device_group_name = json['device_group_name'] ?? '',
-        note = json['note'] ?? '';
+        alias = json['alias'] ?? '',
+        note = json['note'] ?? '',
+        online = json['online'] == true,
+        sameAccount = json['same_account'] == true;
 
   static Peer toPeer(PeerPayload p) {
-    return Peer.fromJson({
+    final peer = Peer.fromJson({
       "id": p.id,
       'loginName': p.user_name,
       "username": p.info['username'] ?? '',
       "platform": _platform(p.info['os']),
       "hostname": p.info['device_name'],
       "device_group_name": p.device_group_name,
+      "alias": p.alias,
       "note": p.note,
     });
+    peer.online = p.online;
+    return peer;
   }
 
   static String? _platform(dynamic field) {

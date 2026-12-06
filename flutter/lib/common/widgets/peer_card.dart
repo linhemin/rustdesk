@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -1297,6 +1299,9 @@ abstract class BasePeerCard extends StatelessWidget {
                   showToast(translate('Successful'));
                   _update();
                 }
+                unawaited(
+                  gFFI.userModel.syncPeerRemark(peerId: id, alias: newName),
+                );
               }
             });
       },

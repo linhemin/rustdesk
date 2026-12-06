@@ -20,6 +20,7 @@ import 'package:flutter_hbb/models/peer_tab_model.dart';
 import '../../common.dart';
 import '../../common/brand_links.dart';
 import '../../common/formatter/id_formatter.dart';
+import '../../common/widgets/login.dart';
 import '../../common/widgets/peer_card.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
@@ -421,6 +422,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                                     );
                                   }),
                                   if (widget.notices != null) widget.notices!,
+                                  _buildRequireLoginNotice(context),
                                 ]))),
                   )),
         SliverFillRemaining(
@@ -454,6 +456,59 @@ class _ConnectionPageState extends State<ConnectionPage>
         if (!isOutgoingOnly) OnlineStatusWidget()
       ],
     );
+  }
+
+  Widget _buildRequireLoginNotice(BuildContext context) {
+    return Obx(() {
+      final policy = gFFI.userModel.serverPolicy.value;
+      if (isWeb ||
+          !policy.requireLogin ||
+          gFFI.userModel.isLogin ||
+          bind.isDisableAccount()) {
+        return const SizedBox.shrink();
+      }
+      final theme = Theme.of(context);
+      final colors = theme.colorScheme;
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest.withOpacity(0.55),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: colors.outlineVariant.withOpacity(0.7),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.lock_outline_rounded,
+                  size: 18, color: colors.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  translate(
+                      'Please sign in to connect through this ID server'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.tonal(
+                onPressed: () => loginDialog(),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 8),
+                ),
+                child: Text(translate('Login')),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   /// Callback for the connect button.

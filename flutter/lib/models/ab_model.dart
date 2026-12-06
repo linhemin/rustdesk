@@ -440,6 +440,38 @@ class AbModel {
     return res;
   }
 
+  bool applyRemark(String peerId, {String? alias, String? note}) {
+    var changed = false;
+    for (final ab in addressbooks.values) {
+      for (final peer in ab.peers) {
+        if (peer.id != peerId) continue;
+        if (alias != null && peer.alias != alias) {
+          peer.alias = alias;
+          changed = true;
+        }
+        if (note != null && peer.note != note) {
+          peer.note = note;
+          changed = true;
+        }
+      }
+    }
+    for (final peer in currentAbPeers) {
+      if (peer.id != peerId) continue;
+      if (alias != null && peer.alias != alias) {
+        peer.alias = alias;
+        changed = true;
+      }
+      if (note != null && peer.note != note) {
+        peer.note = note;
+        changed = true;
+      }
+    }
+    if (changed) {
+      currentAbPeers.refresh();
+    }
+    return changed;
+  }
+
   Future<bool> changePersonalHashPassword(String id, String hash) async {
     var ret = false;
     final personalAb = addressbooks[_personalAddressBookName];
