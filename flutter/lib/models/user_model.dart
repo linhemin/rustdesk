@@ -62,6 +62,8 @@ class UserModel {
             .pullAb(force: ForcePullAb.current, quiet: true);
       },
       onUnauthorized: () => reset(resetOther: true),
+      httpGet: http.get,
+      httpPut: http.put,
     );
     userName.listen((p0) {
       // When user name becomes empty, show login button

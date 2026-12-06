@@ -242,5 +242,56 @@ void main() {
       expect(pushed?.peerId, '123456789');
       expect(service.revision, 10);
     });
+
+    test('SSE connected event with newer revision triggers state catch-up',
+        () async {
+      var stateCalls = 0;
+      final catchupDone = Completer<void>();
+      final sseController = StreamController<List<int>>();
+
+      final service = AccountSyncService(
+        onRemarkUpdated: (r) {
+          if (r.peerId == '777888999' &&
+              r.alias == 'Caught Up' &&
+              !catchupDone.isCompleted) {
+            catchupDone.complete();
+          }
+        },
+        clientFactory: () => MockClient.streaming((req, _) async {
+          if (req.url.path == '/api/sync/state') {
+            stateCalls++;
+            final body = stateCalls == 1
+                ? {'revision': 2, 'remarks': []}
+                : {
+                    'revision': 5,
+                    'remarks': [
+                      {
+                        'peer_id': '777888999',
+                        'alias': 'Caught Up',
+                        'note': '',
+                        'revision': 5,
+                      }
+                    ],
+                  };
+            return http.StreamedResponse(
+                Stream.value(utf8.encode(jsonEncode(body))), 200);
+          }
+          if (req.url.path == '/api/sync/events') {
+            return http.StreamedResponse(sseController.stream, 200);
+          }
+          return http.StreamedResponse(const Stream.empty(), 404);
+        }),
+      );
+
+      service.start(apiServer: 'http://127.0.0.1:21114', token: 'tok-gap');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      sseController.add(utf8.encode('event: connected\ndata: {"revision":5}\n\n'));
+      await catchupDone.future.timeout(const Duration(seconds: 3));
+      expect(stateCalls, 2);
+      expect(service.revision, 5);
+
+      service.stop();
+      await sseController.close();
+    });
   });
 }

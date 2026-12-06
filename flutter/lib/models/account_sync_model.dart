@@ -120,6 +120,10 @@ class AccountSyncService {
   final Future<void> Function()? onAbUpdated;
   final Future<void> Function()? onUnauthorized;
   final raw_http.Client Function() _clientFactory;
+  final Future<raw_http.Response> Function(Uri url,
+      {Map<String, String>? headers})? _httpGet;
+  final Future<raw_http.Response> Function(Uri url,
+      {Map<String, String>? headers, Object? body})? _httpPut;
 
   int _generation = 0;
   int _revision = 0;
@@ -131,7 +135,47 @@ class AccountSyncService {
     this.onAbUpdated,
     this.onUnauthorized,
     raw_http.Client Function()? clientFactory,
-  }) : _clientFactory = clientFactory ?? raw_http.Client.new;
+    Future<raw_http.Response> Function(Uri url,
+            {Map<String, String>? headers})?
+        httpGet,
+    Future<raw_http.Response> Function(Uri url,
+            {Map<String, String>? headers, Object? body})?
+        httpPut,
+  })  : _clientFactory = clientFactory ?? raw_http.Client.new,
+        _httpGet = httpGet,
+        _httpPut = httpPut;
+
+  Future<raw_http.Response> _get(Uri url,
+      {Map<String, String>? headers, required Duration timeout}) async {
+    final getter = _httpGet;
+    if (getter != null) {
+      return getter(url, headers: headers).timeout(timeout);
+    }
+    final client = _clientFactory();
+    try {
+      return await client.get(url, headers: headers).timeout(timeout);
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<raw_http.Response> _put(Uri url,
+      {Map<String, String>? headers,
+      Object? body,
+      required Duration timeout}) async {
+    final putter = _httpPut;
+    if (putter != null) {
+      return putter(url, headers: headers, body: body).timeout(timeout);
+    }
+    final client = _clientFactory();
+    try {
+      return await client
+          .put(url, headers: headers, body: body)
+          .timeout(timeout);
+    } finally {
+      client.close();
+    }
+  }
 
   int get revision => _revision;
 
@@ -154,11 +198,11 @@ class AccountSyncService {
       resetPolicy();
       return null;
     }
-    final client = _clientFactory();
     try {
-      final resp = await client
-          .get(Uri.parse('$base/api/server-info'))
-          .timeout(const Duration(seconds: 6));
+      final resp = await _get(
+        Uri.parse('$base/api/server-info'),
+        timeout: const Duration(seconds: 6),
+      );
       if (resp.statusCode != 200) {
         return null;
       }
@@ -171,8 +215,6 @@ class AccountSyncService {
     } catch (e) {
       debugPrint('fetchServerInfo failed: $e');
       return null;
-    } finally {
-      client.close();
     }
   }
 
@@ -247,12 +289,12 @@ class AccountSyncService {
 
   Future<bool> _fetchSyncState(
       int generation, String base, String token) async {
-    final client = _clientFactory();
     try {
-      final resp = await client.get(
+      final resp = await _get(
         Uri.parse('$base/api/sync/state'),
         headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 8));
+        timeout: const Duration(seconds: 8),
+      );
       if (generation != _generation) return false;
       if (resp.statusCode == 401) {
         await onUnauthorized?.call();
@@ -270,8 +312,6 @@ class AccountSyncService {
     } catch (e) {
       debugPrint('fetchSyncState failed: $e');
       return false;
-    } finally {
-      client.close();
     }
   }
 
@@ -349,17 +389,16 @@ class AccountSyncService {
 
   Future<_SyncTransportOutcome> _longPollOnce(
       int generation, String base, String token) async {
-    final client = _clientFactory();
-    _activeClient = client;
     try {
       final uri = Uri.parse('$base/api/sync/poll').replace(queryParameters: {
         'since': '$_revision',
         'timeout': '20',
       });
-      final resp = await client.get(
+      final resp = await _get(
         uri,
         headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 30));
+        timeout: const Duration(seconds: 30),
+      );
       if (generation != _generation) return _SyncTransportOutcome.stopped;
       if (resp.statusCode == 401) return _SyncTransportOutcome.unauthorized;
       if (resp.statusCode == 404 || resp.statusCode == 405) {
@@ -390,11 +429,6 @@ class AccountSyncService {
       if (generation != _generation) return _SyncTransportOutcome.stopped;
       debugPrint('Long-poll sync error: $e');
       return _SyncTransportOutcome.error;
-    } finally {
-      if (identical(_activeClient, client)) {
-        _activeClient = null;
-      }
-      client.close();
     }
   }
 
@@ -405,13 +439,14 @@ class AccountSyncService {
     SyncEventEnvelope envelope,
   ) async {
     if (generation != _generation) return;
+    final previousRevision = _revision;
     if (envelope.revision > _revision) {
       _revision = envelope.revision;
     }
     switch (envelope.eventType) {
       case 'connected':
         liveConnected.value = true;
-        if (envelope.revision > _revision) {
+        if (envelope.revision > previousRevision) {
           await _fetchSyncState(generation, base, token);
         }
         break;
@@ -457,19 +492,17 @@ class AccountSyncService {
     if (alias != null) payload['alias'] = alias;
     if (note != null) payload['note'] = note;
 
-    final client = _clientFactory();
     try {
       final uri = Uri.parse('$base/api/remarks/${Uri.encodeComponent(id)}');
-      final resp = await client
-          .put(
-            uri,
-            headers: {
-              'Authorization': 'Bearer $tok',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 8));
+      final resp = await _put(
+        uri,
+        headers: {
+          'Authorization': 'Bearer $tok',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode(payload),
+        timeout: const Duration(seconds: 8),
+      );
       if (resp.statusCode != 200) return null;
       final body = jsonDecode(utf8.decode(resp.bodyBytes));
       if (body is! Map<String, dynamic>) return null;
@@ -489,8 +522,6 @@ class AccountSyncService {
     } catch (e) {
       debugPrint('pushRemark failed: $e');
       return null;
-    } finally {
-      client.close();
     }
   }
 
