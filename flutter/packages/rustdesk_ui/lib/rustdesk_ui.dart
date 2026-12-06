@@ -34,8 +34,8 @@ class WorkspaceStyle {
   static const borderDark = Color(0x16ffffff);
   static const inkDark = Color(0xfff2f4f8);
   static const mutedDark = Color(0xff9aa3b2);
-  static const tertiaryDark = Color(0xff667082);
-  static const tertiaryLight = Color(0xff8590a0);
+  static const tertiaryDark = Color(0xff828d9f);
+  static const tertiaryLight = Color(0xff646f82);
   static const wellDark = Color(0xff0e1015);
   static const wellLight = Color(0xfff8f9fb);
   static const borderStrongDark = Color(0x24ffffff);
