@@ -81,30 +81,31 @@ class UserModel {
 
   void _applySyncedRemark(SyncedRemark remark) {
     if (remark.peerId.isEmpty) return;
+    final alias = remark.alias.isNotEmpty ? remark.alias : null;
     ownedDevices.applyRemark(
       remark.peerId,
-      alias: remark.alias,
+      alias: alias,
       note: remark.note,
     );
     parent.target?.abModel.applyRemark(
       remark.peerId,
-      alias: remark.alias,
+      alias: alias,
       note: remark.note,
     );
     parent.target?.groupModel.applyRemark(
       remark.peerId,
-      alias: remark.alias,
+      alias: alias,
       note: remark.note,
     );
     platformFFI.tryHandle({
       'name': Peers.cbApplyRemark,
       'peer_id': remark.peerId,
-      'alias': remark.alias,
+      if (alias != null) 'alias': alias,
       'note': remark.note,
     });
-    if (!isWeb) {
+    if (!isWeb && alias != null) {
       unawaited(
-        bind.mainSetPeerAlias(id: remark.peerId, alias: remark.alias),
+        bind.mainSetPeerAlias(id: remark.peerId, alias: alias),
       );
     }
   }
