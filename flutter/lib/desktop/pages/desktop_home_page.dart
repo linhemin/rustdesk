@@ -44,7 +44,10 @@ class DesktopHomePage extends StatefulWidget {
 const borderColor = Color(0xFF2F65BA);
 
 class _DesktopHomePageState extends State<DesktopHomePage>
-    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
+    with
+        AutomaticKeepAliveClientMixin,
+        WidgetsBindingObserver,
+        WindowListener {
   final _leftPaneScrollController = ScrollController();
 
   @override
@@ -1727,6 +1730,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       });
     }
     WidgetsBinding.instance.addObserver(this);
+    windowManager.addListener(this);
+    if (usesWorkspaceStyle && !bind.isIncomingOnly()) {
+      _refreshActiveRemoteSessions();
+    }
   }
 
   _updateWindowSize() {
@@ -1751,7 +1758,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     Get.delete<RxBool>(tag: 'stop-service');
     _updateTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    windowManager.removeListener(this);
     super.dispose();
+  }
+
+  @override
+  void onWindowFocus() {
+    if (usesWorkspaceStyle && _destination == 0) {
+      _refreshActiveRemoteSessions();
+    }
   }
 
   @override
@@ -1759,6 +1774,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       shouldBeBlocked(_block, canBeBlocked);
+      if (usesWorkspaceStyle && _destination == 0) {
+        _refreshActiveRemoteSessions();
+      }
       if (isMacOS && usesWorkspaceStyle) setState(() {});
     }
   }
