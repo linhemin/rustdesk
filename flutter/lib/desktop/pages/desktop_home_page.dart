@@ -44,7 +44,10 @@ class DesktopHomePage extends StatefulWidget {
 const borderColor = Color(0xFF2F65BA);
 
 class _DesktopHomePageState extends State<DesktopHomePage>
-    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
+    with
+        AutomaticKeepAliveClientMixin,
+        WidgetsBindingObserver,
+        WindowListener {
   final _leftPaneScrollController = ScrollController();
 
   @override
@@ -182,26 +185,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         if (incoming)
           WorkspaceDestination(
               translate('Your Desktop'), Icons.laptop_mac_rounded),
-        WorkspaceDestination(
-            translate('Remote sessions'), Icons.desktop_windows_outlined),
-        WorkspaceDestination(
-            translate('Transfer file'), Icons.folder_open_outlined),
-        WorkspaceDestination(translate('Terminal'), Icons.terminal_rounded),
       ];
       final current = _destination < destinations.length ? _destination : 0;
       final incomingIndex = incoming ? 1 : -1;
-      final sessionsIndex = incoming ? 2 : 1;
-      final requestedMode = current == sessionsIndex
-          ? 0
-          : current == sessionsIndex + 1
-              ? 1
-              : current == sessionsIndex + 2
-                  ? 2
-                  : null;
       void select(int index) {
         FocusManager.instance.primaryFocus?.unfocus();
         setState(() => _destination = index);
-        if (index == sessionsIndex) {
+        if (index == 0) {
           _refreshActiveRemoteSessions();
         } else if (index == incomingIndex) {
           _refreshIncomingVisitors();
@@ -214,7 +204,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [loadLogo(), loadPowered(context)]),
         if (incoming) buildPresetPasswordWarning(),
-        if (current == sessionsIndex)
+        if (current == 0 && _activeRemoteSessions.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
             child: WorkspacePanel(
@@ -268,20 +258,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 index: current == incomingIndex ? 1 : 0,
                 children: [
               ConnectionPage(
-                  requestedMode: requestedMode,
-                  workspaceTitle: destinations[current].label,
-                  notices: current == 0
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                              if (!incoming)
-                                Text(translate('outgoing_only_desk_tip'),
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall),
-                              Obx(() =>
-                                  buildHelpCards(stateGlobal.updateUrl.value)),
-                            ])
-                      : null),
+                  workspaceTitle: destinations[0].label,
+                  notices: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!incoming)
+                          Text(translate('outgoing_only_desk_tip'),
+                              style: Theme.of(context).textTheme.bodySmall),
+                        Obx(() =>
+                            buildHelpCards(stateGlobal.updateUrl.value)),
+                      ])),
               if (incoming)
                 _identityWorkspace(context, current == incomingIndex),
             ])),
@@ -324,8 +310,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                           OutlinedButton.icon(
                             onPressed: () => _openCommandPalette(context),
                             style: OutlinedButton.styleFrom(
+                              backgroundColor: WorkspaceStyle.well(context),
+                              side: BorderSide(
+                                  color: Theme.of(context).dividerColor),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
+                                  horizontal: 10, vertical: 9),
                               alignment: AlignmentDirectional.centerStart,
                             ),
                             icon: const Icon(Icons.search_rounded, size: 15),
@@ -362,9 +353,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                               symbols: [
                                 'house',
                                 if (incoming) 'laptopcomputer',
-                                'display.2',
-                                'folder',
-                                'terminal',
                               ],
                               selected: current,
                               compact: bounds.maxWidth < 200,
@@ -397,26 +385,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget _localIdentitySummary(BuildContext context) {
     final theme = Theme.of(context);
     return WorkspacePanel(
-      padding: const EdgeInsets.all(10),
+      radius: 12,
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-              child: Text(translate('ID'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall)),
-          Obx(() {
-            final ready = !svcStopped.value &&
-                stateGlobal.svcStatus.value == SvcStatus.ready;
-            return Text(translate(ready ? 'Ready' : 'Status'),
-                style: TextStyle(
-                    fontSize: 10,
-                    color: ready
-                        ? WorkspaceStyle.success(context)
-                        : theme.hintColor));
-          }),
-        ]),
-        const SizedBox(height: 6),
+        Text(translate('ID'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+                color: WorkspaceStyle.tertiaryInk(context),
+                fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: gFFI.serverModel.serverId,
           builder: (_, value, __) => Row(children: [
@@ -432,7 +410,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 28, height: 28),
               tooltip: MaterialLocalizations.of(context).copyButtonLabel,
-              icon: const Icon(Icons.copy_rounded, size: 18),
+              icon: const Icon(Icons.copy_rounded, size: 16),
               onPressed:
                   value.text.isEmpty ? null : () => _copyLocalId(value.text),
             )
@@ -1752,6 +1730,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       });
     }
     WidgetsBinding.instance.addObserver(this);
+    windowManager.addListener(this);
+    if (usesWorkspaceStyle && !bind.isIncomingOnly()) {
+      _refreshActiveRemoteSessions();
+    }
   }
 
   _updateWindowSize() {
@@ -1776,7 +1758,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     Get.delete<RxBool>(tag: 'stop-service');
     _updateTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    windowManager.removeListener(this);
     super.dispose();
+  }
+
+  @override
+  void onWindowFocus() {
+    if (usesWorkspaceStyle && _destination == 0) {
+      _refreshActiveRemoteSessions();
+    }
   }
 
   @override
@@ -1784,6 +1774,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       shouldBeBlocked(_block, canBeBlocked);
+      if (usesWorkspaceStyle && _destination == 0) {
+        _refreshActiveRemoteSessions();
+      }
       if (isMacOS && usesWorkspaceStyle) setState(() {});
     }
   }

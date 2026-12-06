@@ -257,15 +257,11 @@ class ConnectionPage extends StatefulWidget {
       this.devicesOnly = false,
       this.notices,
       this.localIdentity,
-      this.requestedMode,
       this.workspaceTitle})
-      : assert(
-            requestedMode == null || (requestedMode >= 0 && requestedMode < 4)),
-        super(key: key);
+      : super(key: key);
   final bool devicesOnly;
   final Widget? localIdentity;
   final Widget? notices;
-  final int? requestedMode;
   final String? workspaceTitle;
 
   @override
@@ -282,26 +278,8 @@ class _ConnectionPageState extends State<ConnectionPage>
   final FocusNode _idFocusNode = FocusNode();
   final TextEditingController _idEditingController = TextEditingController();
 
-  int _mode = 0;
-  static const _modes = [
-    ('Control Remote Desktop', Icons.desktop_windows_outlined),
-    ('Transfer file', Icons.folder_open_rounded),
-    ('Terminal', Icons.terminal_rounded),
-    ('View camera', Icons.videocam_outlined),
-  ];
-
-  void _startSelectedMode() => onConnect(
-        isFileTransfer: _mode == 1,
-        isTerminal: _mode == 2,
-        isViewCamera: _mode == 3,
-      );
-
   void _connectSelectedPeer(Peer peer, PeerTabIndex tab) =>
-      connectInPeerTab(context, peer, tab,
-          isFileTransfer: _mode == 1,
-          isTerminal: _mode == 2,
-          isViewCamera: _mode == 3,
-          useDeviceDefault: widget.requestedMode == null);
+      connectInPeerTab(context, peer, tab, useDeviceDefault: true);
 
   bool isWindowMinimized = false;
 
@@ -315,7 +293,6 @@ class _ConnectionPageState extends State<ConnectionPage>
   @override
   void initState() {
     super.initState();
-    _mode = widget.requestedMode ?? 0;
     _allPeersLoader.init(setState);
     _idFocusNode.addListener(onFocusChanged);
     if (_idController.text.isEmpty) {
@@ -331,14 +308,6 @@ class _ConnectionPageState extends State<ConnectionPage>
     Get.put<TextEditingController>(_idEditingController);
     Get.put<IDTextEditingController>(_idController);
     windowManager.addListener(this);
-  }
-
-  @override
-  void didUpdateWidget(covariant ConnectionPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.requestedMode != oldWidget.requestedMode) {
-      _mode = widget.requestedMode ?? 0;
-    }
   }
 
   @override
@@ -414,7 +383,7 @@ class _ConnectionPageState extends State<ConnectionPage>
       return CustomScrollView(slivers: [
         SliverToBoxAdapter(
             child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
                 child: Text(widget.workspaceTitle ?? translate(title),
                     style: Theme.of(context)
                         .textTheme
@@ -424,7 +393,7 @@ class _ConnectionPageState extends State<ConnectionPage>
             child: widget.devicesOnly
                 ? const SizedBox.shrink()
                 : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Align(
                         alignment: AlignmentDirectional.topStart,
                         child: ConstrainedBox(
@@ -457,7 +426,7 @@ class _ConnectionPageState extends State<ConnectionPage>
         SliverFillRemaining(
             hasScrollBody: true,
             child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
                 child: ConnectionPeerList(
                     onConnect: widget.devicesOnly ? null : _connectSelectedPeer,
                     child: const PeerTabPage()))),
@@ -630,7 +599,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                   _idController.id = v;
                 },
                 onSubmitted: (_) {
-                  _startSelectedMode();
+                  onConnect();
                 },
               ).workaroundFreezeLinuxMint(),
             );
@@ -707,152 +676,223 @@ class _ConnectionPageState extends State<ConnectionPage>
         )),
       ],
     );
-    final actions = Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          SizedBox(
-            height: usesWorkspaceStyle ? 44 : 28,
-            child: ElevatedButton(
-              onPressed: () {
-                _startSelectedMode();
-              },
-              child: Text(translate("Connect")),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            height: usesWorkspaceStyle ? 44 : 28,
-            width: usesWorkspaceStyle ? 36 : 28,
-            decoration: BoxDecoration(
-              border: Border.all(color: Theme.of(context).dividerColor),
-              borderRadius: BorderRadius.circular(usesWorkspaceStyle ? 12 : 8),
-            ),
-            child: StatefulBuilder(
-              builder: (btnContext, setState) {
-                final buttonRadius =
-                    BorderRadius.circular(usesWorkspaceStyle ? 12 : 8);
-                return Tooltip(
-                  message: translate('More'),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Obx(() => InkWell(
-                          borderRadius: buttonRadius,
-                          onTap: () async {
-                            final box =
-                                btnContext.findRenderObject() as RenderBox?;
-                            final pos = box != null
-                                ? box.localToGlobal(
-                                    box.size.bottomLeft(Offset.zero))
-                                : Offset.zero;
-                            _menuOpen.value = true;
-                            await mod_menu
-                                .showMenu(
-                              context: btnContext,
-                              position: RelativeRect.fromLTRB(
-                                  pos.dx, pos.dy + 4, pos.dx, pos.dy + 4),
-                            items: [
-                              (
-                                'Transfer file',
-                                () => onConnect(isFileTransfer: true)
-                              ),
-                              (
-                                'View camera',
-                                () => onConnect(isViewCamera: true)
-                              ),
-                              (
-                                '${translate('Terminal')} (beta)',
-                                () => onConnect(isTerminal: true)
-                              ),
-                              // `connect` routes this through the
-                              // desktop path only; the peer card gates
-                              // it the same way.
-                              if (isDesktop)
-                                (
-                                  'TCP tunneling',
-                                  () => onConnect(isTcpTunneling: true)
-                                ),
-                            ]
-                                .map<MenuEntryBase<String>>((e) =>
-                                    MenuEntryButton<String>(
-                                      childBuilder: (TextStyle? style) => Text(
-                                        translate(e.$1),
-                                        style: style,
-                                      ),
-                                      proc: () => e.$2(),
-                                      padding: EdgeInsets.symmetric(
-                                          horizontal: kDesktopMenuPadding.left),
-                                      dismissOnClicked: true,
-                                    ))
-                                .followedBy([
-                                  MenuEntryDivider<String>(),
-                                  _requestApprovalMenu(context),
-                                ])
-                                .map((e) => e.build(
-                                    context,
-                                    const MenuConfig(
-                                        commonColor:
-                                            CustomPopupMenuTheme.commonColor,
-                                        height: CustomPopupMenuTheme.height,
-                                        dividerHeight: CustomPopupMenuTheme
-                                            .dividerHeight)))
-                                .expand((i) => i)
-                                .toList(),
-                            elevation: 8,
-                          )
-                            .then((_) {
-                          _menuOpen.value = false;
-                        });
-                      },
-                          child: Center(
-                            child: _menuOpen.value
-                                ? Transform.rotate(
-                                    angle: pi,
-                                    child: Icon(IconFont.more, size: 14),
-                                  )
-                                : Icon(IconFont.more, size: 14),
+    Future<void> openModeMenu(BuildContext btnContext) async {
+      final box = btnContext.findRenderObject() as RenderBox?;
+      final pos = box != null
+          ? box.localToGlobal(box.size.bottomLeft(Offset.zero))
+          : Offset.zero;
+      _menuOpen.value = true;
+      await mod_menu
+          .showMenu(
+            context: btnContext,
+            position:
+                RelativeRect.fromLTRB(pos.dx, pos.dy + 4, pos.dx, pos.dy + 4),
+            items: [
+              if (usesWorkspaceStyle)
+                (
+                  'Control Remote Desktop',
+                  Icons.desktop_windows_outlined,
+                  () => onConnect(),
+                ),
+              (
+                'Transfer file',
+                Icons.folder_open_rounded,
+                () => onConnect(isFileTransfer: true),
+              ),
+              (
+                '${translate('Terminal')} (beta)',
+                Icons.terminal_rounded,
+                () => onConnect(isTerminal: true),
+              ),
+              (
+                'View camera',
+                Icons.videocam_outlined,
+                () => onConnect(isViewCamera: true),
+              ),
+              // `connect` routes this through the
+              // desktop path only; the peer card gates
+              // it the same way.
+              if (isDesktop)
+                (
+                  'TCP tunneling',
+                  Icons.lan_outlined,
+                  () => onConnect(isTcpTunneling: true),
+                ),
+            ]
+                .map<MenuEntryBase<String>>((e) => MenuEntryButton<String>(
+                      childBuilder: (TextStyle? style) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (usesWorkspaceStyle) ...[
+                            Icon(e.$2, size: 15, color: style?.color),
+                            const SizedBox(width: 8),
+                          ],
+                          Text(
+                            translate(e.$1),
+                            style: style,
                           ),
-                        )),
+                        ],
+                      ),
+                      proc: () => e.$3(),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: kDesktopMenuPadding.left),
+                      dismissOnClicked: true,
+                    ))
+                .followedBy([
+                  MenuEntryDivider<String>(),
+                  _requestApprovalMenu(context),
+                ])
+                .map((e) => e.build(
+                    context,
+                    const MenuConfig(
+                        commonColor: CustomPopupMenuTheme.commonColor,
+                        height: CustomPopupMenuTheme.height,
+                        dividerHeight: CustomPopupMenuTheme.dividerHeight)))
+                .expand((i) => i)
+                .toList(),
+            elevation: 8,
+          )
+          .then((_) {
+        _menuOpen.value = false;
+      });
+    }
+
+    final actions = usesWorkspaceStyle
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              SizedBox(
+                height: 44,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadiusDirectional.horizontal(
+                        start: Radius.circular(10),
+                      ),
+                    ),
                   ),
-                );
-              },
-            ),
-          ),
-        ]);
+                  onPressed: () => onConnect(),
+                  child: Text(translate("Connect")),
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 44,
+                color: Theme.of(context).colorScheme.primary,
+                alignment: Alignment.center,
+                child: Container(
+                  width: 1,
+                  height: 20,
+                  color:
+                      Theme.of(context).colorScheme.onPrimary.withOpacity(0.24),
+                ),
+              ),
+              Builder(
+                builder: (btnContext) {
+                  const endRadius = BorderRadiusDirectional.horizontal(
+                    end: Radius.circular(10),
+                  );
+                  return Tooltip(
+                    message: translate('More'),
+                    child: Material(
+                      color: Theme.of(context).colorScheme.primary,
+                      borderRadius: endRadius,
+                      child: Obx(() => InkWell(
+                            borderRadius:
+                                endRadius.resolve(Directionality.of(context)),
+                            onTap: () => openModeMenu(btnContext),
+                            child: SizedBox(
+                              height: 44,
+                              width: 36,
+                              child: Center(
+                                child: AnimatedRotation(
+                                  turns: _menuOpen.value ? 0.5 : 0,
+                                  duration: const Duration(milliseconds: 140),
+                                  child: Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                    color:
+                                        Theme.of(context).colorScheme.onPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )),
+                    ),
+                  );
+                },
+              ),
+            ],
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              SizedBox(
+                height: 28,
+                child: ElevatedButton(
+                  onPressed: () => onConnect(),
+                  child: Text(translate("Connect")),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                height: 28,
+                width: 28,
+                decoration: BoxDecoration(
+                  border: Border.all(color: Theme.of(context).dividerColor),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Builder(
+                  builder: (btnContext) {
+                    final buttonRadius = BorderRadius.circular(8);
+                    return Tooltip(
+                      message: translate('More'),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Obx(() => InkWell(
+                              borderRadius: buttonRadius,
+                              onTap: () => openModeMenu(btnContext),
+                              child: Center(
+                                child: _menuOpen.value
+                                    ? Transform.rotate(
+                                        angle: pi,
+                                        child: Icon(IconFont.more, size: 14),
+                                      )
+                                    : Icon(IconFont.more, size: 14),
+                              ),
+                            )),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
     if (usesWorkspaceStyle) {
       return WorkspacePanel(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Wrap(
-            spacing: 16,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Tooltip(
-                  message: translate('id_input_tip'),
-                  child: Text(translate('New Connection'),
-                      style: Theme.of(context).textTheme.titleSmall)),
-              SessionModePicker(
-                  choices: [
-                    for (final mode in _modes)
-                      WorkspaceDestination(translate(mode.$1), mode.$2)
-                  ],
-                  selected: _mode,
-                  onSelect: (value) => setState(() => _mode = value)),
-            ],
-          ),
-          const SizedBox(height: 12),
+          Tooltip(
+              message: translate('id_input_tip'),
+              child: Text(translate('New Connection'),
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).hintColor,
+                      fontWeight: FontWeight.w600))),
+          const SizedBox(height: 10),
           LayoutBuilder(builder: (context, bounds) {
             if (bounds.maxWidth >= 395) {
               return Row(children: [
                 Expanded(child: field),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 actions
               ]);
             }
             return Column(
-                children: [field, const SizedBox(height: 8), actions]);
+                children: [field, const SizedBox(height: 10), actions]);
           }),
         ]),
       );
