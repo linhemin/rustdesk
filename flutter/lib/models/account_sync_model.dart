@@ -389,16 +389,17 @@ class AccountSyncService {
 
   Future<_SyncTransportOutcome> _longPollOnce(
       int generation, String base, String token) async {
+    final client = _clientFactory();
+    _activeClient = client;
     try {
       final uri = Uri.parse('$base/api/sync/poll').replace(queryParameters: {
         'since': '$_revision',
         'timeout': '20',
       });
-      final resp = await _get(
+      final resp = await client.get(
         uri,
         headers: {'Authorization': 'Bearer $token'},
-        timeout: const Duration(seconds: 30),
-      );
+      ).timeout(const Duration(seconds: 30));
       if (generation != _generation) return _SyncTransportOutcome.stopped;
       if (resp.statusCode == 401) return _SyncTransportOutcome.unauthorized;
       if (resp.statusCode == 404 || resp.statusCode == 405) {
@@ -429,6 +430,11 @@ class AccountSyncService {
       if (generation != _generation) return _SyncTransportOutcome.stopped;
       debugPrint('Long-poll sync error: $e');
       return _SyncTransportOutcome.error;
+    } finally {
+      if (identical(_activeClient, client)) {
+        _activeClient = null;
+      }
+      client.close();
     }
   }
 
