@@ -152,39 +152,62 @@ class _ConnectionPageState extends State<ConnectionPage> {
   /// UI for software update.
   /// If _updateUrl] is not empty, shows a button to update the software.
   Widget _buildUpdateUI(String updateUrl) {
+    final theme = Theme.of(context);
     return updateUrl.isEmpty
         ? const SizedBox(height: 0)
-        : InkWell(
-            onTap: () async {
-              final url = BrandLinks.downloadUrl;
-              // https://pub.dev/packages/url_launcher#configuration
-              // https://developer.android.com/training/package-visibility/use-cases#open-urls-custom-tabs
-              //
-              // `await launchUrl(Uri.parse(url))` can also run if skip
-              // 1. The following check
-              // 2. `<action android:name="android.support.customtabs.action.CustomTabsService" />` in AndroidManifest.xml
-              //
-              // But it is better to add the check.
-              await launchUrl(Uri.parse(url));
-            },
-            child: Container(
-                alignment: AlignmentDirectional.center,
-                width: double.infinity,
-                color: Colors.pinkAccent,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(translate('Download new version'),
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold))));
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(2, 6, 2, 4),
+            child: Material(
+              color: WorkspaceStyle.accentSoft(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: WorkspaceStyle.accentBorder(context)),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () async {
+                  final url = BrandLinks.downloadUrl;
+                  await launchUrl(Uri.parse(url));
+                },
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.system_update_alt_rounded,
+                          size: 16, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          translate('Download new version'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
   }
 
   /// UI for the remote ID TextField.
   /// Search for a peer and connect to it if the id exists.
   Widget _buildRemoteIDTextField() {
     final theme = Theme.of(context);
+    final modernMobile = isIOS || isAndroid;
     final w = SizedBox(
-      height: isIOS ? 58 : 80,
+      height: modernMobile ? 58 : 80,
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: isIOS ? 4 : 8, horizontal: 2),
+        padding:
+            EdgeInsets.symmetric(vertical: modernMobile ? 4 : 8, horizontal: 2),
         child: Ink(
           decoration: BoxDecoration(
             color: theme.cardColor,
@@ -195,7 +218,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
             children: <Widget>[
               Expanded(
                 child: Container(
-                  padding: EdgeInsets.only(left: 16, right: isIOS ? 0 : 16),
+                  padding: EdgeInsets.only(
+                      left: 16, right: modernMobile ? 0 : 16),
                   child: RawAutocomplete<Peer>(
                     optionsBuilder: (TextEditingValue textEditingValue) {
                       if (textEditingValue.text == '') {
@@ -256,32 +280,34 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       return AutoSizeTextField(
                         controller: fieldTextEditingController,
                         focusNode: fieldFocusNode,
-                        minFontSize: isIOS ? 13 : 18,
+                        minFontSize: modernMobile ? 13 : 18,
                         autocorrect: false,
                         enableSuggestions: false,
                         keyboardType: TextInputType.visiblePassword,
-                        textInputAction: isIOS ? TextInputAction.go : null,
+                        textInputAction: modernMobile ? TextInputAction.go : null,
                         // keyboardType: TextInputType.number,
                         onChanged: (String text) {
                           _idController.id = text;
                         },
                         style: TextStyle(
-                          fontFamily: isIOS ? 'monospace' : 'WorkSans',
-                          fontWeight: isIOS ? FontWeight.w400 : FontWeight.bold,
-                          fontSize: isIOS ? 14 : 30,
-                          color: isIOS
+                          fontFamily: modernMobile ? 'monospace' : 'WorkSans',
+                          fontWeight:
+                              modernMobile ? FontWeight.w400 : FontWeight.bold,
+                          fontSize: modernMobile ? 14 : 30,
+                          color: modernMobile
                               ? theme.colorScheme.onSurface
                               : MyTheme.idColor,
                         ),
                         decoration: InputDecoration(
-                          labelText: isIOS ? null : translate('Remote ID'),
-                          hintText: isIOS
+                          labelText:
+                              modernMobile ? null : translate('Remote ID'),
+                          hintText: modernMobile
                               ? translate('Enter remote ID or device name…')
                               : null,
-                          filled: isIOS ? false : null,
-                          enabledBorder: isIOS ? InputBorder.none : null,
-                          focusedBorder: isIOS ? InputBorder.none : null,
-                          contentPadding: isIOS ? EdgeInsets.zero : null,
+                          filled: modernMobile ? false : null,
+                          enabledBorder: modernMobile ? InputBorder.none : null,
+                          focusedBorder: modernMobile ? InputBorder.none : null,
+                          contentPadding: modernMobile ? EdgeInsets.zero : null,
                           // hintText: 'Enter your remote ID',
                           border: InputBorder.none,
                           helperStyle: const TextStyle(
@@ -389,8 +415,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         },
                         tooltip: translate('Clear'),
                         icon: Icon(Icons.clear,
-                            size: isIOS ? 16 : 24,
-                            color: isIOS ? theme.hintColor : MyTheme.darkGray)),
+                            size: modernMobile ? 16 : 24,
+                            color: modernMobile
+                                ? theme.hintColor
+                                : MyTheme.darkGray)),
                   )),
               if (isIOS || isAndroid)
                 IconButton(
@@ -406,7 +434,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                     }
                   },
                 ),
-              if (isIOS)
+              if (modernMobile)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 6),
                   child: ElevatedButton(

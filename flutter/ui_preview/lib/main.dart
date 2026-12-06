@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:rustdesk_ui/device_card.dart';
 import 'package:rustdesk_ui/rustdesk_ui.dart';
 import 'package:rustdesk_ui/workspace_navigation.dart';
 
@@ -82,22 +83,43 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
   bool clipboard = true;
   String query = '';
   final remoteId = TextEditingController();
+  final searchController = TextEditingController();
   final form = GlobalKey<FormState>();
 
   static const devices = [
-    ('Studio Mac', 'macOS · 842 193 506', Icons.laptop_mac_rounded, true),
+    (
+      'Studio Mac',
+      '842 193 506',
+      'macOS',
+      'owner@studio-mac',
+      Icons.laptop_mac_rounded,
+      true,
+      true,
+    ),
     (
       'Office workstation',
-      'Windows · 625 048 319',
-      Icons.desktop_windows_rounded,
-      true
+      '625 048 319',
+      'Windows',
+      'dev@office-pc',
+      Icons.window_outlined,
+      true,
+      false,
     ),
-    ('Living room PC', 'Windows · 317 926 084', Icons.computer_rounded, false),
+    (
+      'Living room PC',
+      '317 926 084',
+      'Linux',
+      'media@living-room',
+      Icons.terminal_rounded,
+      false,
+      false,
+    ),
   ];
 
   @override
   void dispose() {
     remoteId.dispose();
+    searchController.dispose();
     super.dispose();
   }
 
@@ -236,17 +258,28 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
         controls: Form(
             key: form,
             child: LayoutBuilder(builder: (context, bounds) {
-              final input = TextFormField(
-                  controller: remoteId,
-                  decoration: const InputDecoration(
-                      hintText: 'Enter remote ID',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.tag_rounded),
-                      contentPadding: EdgeInsets.symmetric(vertical: 14)),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a remote ID'
-                      : null,
-                  onFieldSubmitted: (_) => submit());
+              final input = ValueListenableBuilder<TextEditingValue>(
+                valueListenable: remoteId,
+                builder: (_, value, __) => TextFormField(
+                    controller: remoteId,
+                    decoration: InputDecoration(
+                        hintText: 'Enter remote ID',
+                        border: const OutlineInputBorder(),
+                        prefixIcon: const Icon(Icons.tag_rounded),
+                        suffixIcon: value.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear',
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                onPressed: () => remoteId.clear(),
+                              ),
+                        contentPadding:
+                            const EdgeInsets.symmetric(vertical: 14)),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter a remote ID'
+                        : null,
+                    onFieldSubmitted: (_) => submit()),
+              );
               final action = ElevatedButton.icon(
                   style:
                       ElevatedButton.styleFrom(minimumSize: const Size(0, 44)),
@@ -266,22 +299,41 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
             })));
   }
 
-  Widget deviceRow((String, String, IconData, bool) device) {
-    final theme = Theme.of(context);
-    return Column(children: [
-      ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-          minVerticalPadding: 10,
-          leading: WorkspaceIcon(icon: device.$3, size: 38),
-          title: Text(device.$1, style: theme.textTheme.titleMedium),
-          subtitle: Text(device.$2,
-              style:
-                  theme.textTheme.bodySmall?.copyWith(color: theme.hintColor)),
-          trailing: Icon(Icons.arrow_outward_rounded,
-              size: 18, color: theme.hintColor),
-          onTap: previewAction),
-      const Divider(height: 1),
-    ]);
+  Widget deviceRow(
+      (String, String, String, String, IconData, bool, bool) device) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: GestureDetector(
+        onTap: previewAction,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: DeviceCard(
+            name: device.$1,
+            remoteId: device.$2,
+            platform: device.$3,
+            details: device.$4,
+            platformIcon: device.$5,
+            online: device.$6,
+            passwordSaved: device.$7,
+            status: device.$6 ? 'Online' : 'Offline',
+            actions: [
+              IconButton(
+                tooltip: 'Transfer file',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.folder_outlined, size: 18),
+                onPressed: previewAction,
+              ),
+              IconButton(
+                tooltip: 'Open',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.arrow_outward_rounded, size: 18),
+                onPressed: previewAction,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget directory() =>
@@ -289,9 +341,20 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
         const WorkspaceHeading(title: 'Accessible devices'),
         const SizedBox(height: 20),
         TextField(
-          decoration: const InputDecoration(
+          controller: searchController,
+          decoration: InputDecoration(
               hintText: 'Search devices',
-              prefixIcon: Icon(Icons.search_rounded)),
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear',
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      onPressed: () {
+                        searchController.clear();
+                        setState(() => query = '');
+                      },
+                    )),
           onChanged: (value) => setState(() => query = value),
         ),
         const SizedBox(height: 16),
@@ -302,7 +365,21 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
             (device) => !device.$1.toLowerCase().contains(query.toLowerCase())))
           Padding(
               padding: const EdgeInsets.all(24),
-              child: Center(child: muted('No matching devices'))),
+              child: Center(
+                  child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  muted('No matching devices'),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () {
+                      searchController.clear();
+                      setState(() => query = '');
+                    },
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ))),
         const SizedBox(height: 16),
         Row(children: [
           const Icon(Icons.info_outline_rounded,

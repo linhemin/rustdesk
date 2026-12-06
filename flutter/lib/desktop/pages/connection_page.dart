@@ -288,6 +288,7 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   // https://github.com/flutter/flutter/issues/157244
   Iterable<Peer> _autocompleteOpts = [];
+  double _idFieldWidth = 420;
 
   final _menuOpen = false.obs;
 
@@ -620,43 +621,69 @@ class _ConnectionPageState extends State<ConnectionPage>
             updateTextAndPreserveSelection(
                 fieldTextEditingController, _idController.text);
             return LayoutBuilder(
-              builder: (context, constraints) => TextField(
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.visiblePassword,
-                focusNode: fieldFocusNode,
-                style: TextStyle(
-                  fontFamily: usesWorkspaceStyle ? 'monospace' : 'WorkSans',
-                  fontSize: usesWorkspaceStyle ? 15 : 22,
-                  height: 1.4,
-                ),
-                maxLines: 1,
-                cursorColor: Theme.of(context).textTheme.titleLarge?.color,
-                decoration: InputDecoration(
-                    filled: usesWorkspaceStyle,
-                    fillColor: usesWorkspaceStyle
-                        ? WorkspaceStyle.well(context)
-                        : null,
-                    prefixIcon: usesWorkspaceStyle
-                        ? Icon(Icons.arrow_forward_rounded,
-                            size: 18,
-                            color: Theme.of(context).colorScheme.primary)
-                        : null,
-                    counterText: '',
-                    hintText: translate(usesWorkspaceStyle
-                        ? 'Enter remote ID or device name…'
-                        : 'Enter Remote ID'),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 15, vertical: 13)),
-                controller: fieldTextEditingController,
-                inputFormatters: [IDTextInputFormatter()],
-                onChanged: (v) {
-                  _idController.id = v;
-                },
-                onSubmitted: (_) {
-                  onConnect();
-                },
-              ).workaroundFreezeLinuxMint(),
+              builder: (context, constraints) {
+                if (constraints.maxWidth.isFinite && constraints.maxWidth > 0) {
+                  _idFieldWidth = constraints.maxWidth;
+                }
+                return TextField(
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.visiblePassword,
+                  focusNode: fieldFocusNode,
+                  style: TextStyle(
+                    fontFamily: usesWorkspaceStyle ? 'monospace' : 'WorkSans',
+                    fontSize: usesWorkspaceStyle ? 15 : 22,
+                    height: 1.4,
+                  ),
+                  maxLines: 1,
+                  cursorColor: Theme.of(context).textTheme.titleLarge?.color,
+                  decoration: InputDecoration(
+                      filled: usesWorkspaceStyle,
+                      fillColor: usesWorkspaceStyle
+                          ? WorkspaceStyle.well(context)
+                          : null,
+                      prefixIcon: usesWorkspaceStyle
+                          ? Icon(Icons.arrow_forward_rounded,
+                              size: 18,
+                              color: Theme.of(context).colorScheme.primary)
+                          : null,
+                      suffixIcon: usesWorkspaceStyle
+                          ? ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: fieldTextEditingController,
+                              builder: (_, value, __) => value.text.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : IconButton(
+                                      tooltip: translate('Clear'),
+                                      splashRadius: 16,
+                                      icon: Icon(Icons.close_rounded,
+                                          size: 16,
+                                          color: Theme.of(context).hintColor),
+                                      onPressed: () {
+                                        setState(() {
+                                          _idController.clear();
+                                          fieldTextEditingController.clear();
+                                        });
+                                        fieldFocusNode.requestFocus();
+                                      },
+                                    ),
+                            )
+                          : null,
+                      counterText: '',
+                      hintText: translate(usesWorkspaceStyle
+                          ? 'Enter remote ID or device name…'
+                          : 'Enter Remote ID'),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 15, vertical: 13)),
+                  controller: fieldTextEditingController,
+                  inputFormatters: [IDTextInputFormatter()],
+                  onChanged: (v) {
+                    _idController.id = v;
+                  },
+                  onSubmitted: (_) {
+                    onConnect();
+                  },
+                ).workaroundFreezeLinuxMint();
+              },
             );
           },
           onSelected: (option) {
@@ -677,8 +704,9 @@ class _ConnectionPageState extends State<ConnectionPage>
               maxHeight = 193;
             }
             maxHeight = maxHeight.clamp(0, 200);
-            final dropdownWidth =
-                (MediaQuery.sizeOf(context).width - 80).clamp(280.0, 460.0);
+            final dropdownWidth = _idFieldWidth.isFinite && _idFieldWidth > 0
+                ? _idFieldWidth.clamp(280.0, 640.0)
+                : (MediaQuery.sizeOf(context).width - 80).clamp(280.0, 460.0);
             final listChild = _allPeersLoader.peers.isEmpty &&
                     !_allPeersLoader.isPeersLoaded
                 ? const SizedBox(
@@ -717,13 +745,16 @@ class _ConnectionPageState extends State<ConnectionPage>
 
             return Align(
               alignment: Alignment.topLeft,
-              child: DesktopOverlaySurface(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: maxHeight,
-                    maxWidth: dropdownWidth,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: DesktopOverlaySurface(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: maxHeight,
+                      maxWidth: dropdownWidth,
+                    ),
+                    child: listChild,
                   ),
-                  child: listChild,
                 ),
               ),
             );
@@ -855,6 +886,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                       color: Theme.of(context).colorScheme.primary,
                       borderRadius: endRadius,
                       child: Obx(() => InkWell(
+                            hoverColor: WorkspaceStyle.accentHover(context),
                             borderRadius:
                                 endRadius.resolve(Directionality.of(context)),
                             onTap: () => openModeMenu(btnContext),
