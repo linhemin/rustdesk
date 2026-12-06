@@ -103,6 +103,8 @@ void main() {
       final folderSize = tester.getSize(find.byIcon(Icons.folder_open_rounded));
       expect(folderSize.width, DesktopSessionStyle.iconSize);
       expect(folderSize.height, DesktopSessionStyle.iconSize);
+      expect(tester.getSize(find.byType(SessionToolbarSurface)).height,
+          DesktopSessionStyle.buttonSize + 8);
 
       await tester.tap(find.text('TCP · 0 ms'));
       await tester.pump();
@@ -110,4 +112,39 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('vertical session toolbar stays as narrow as its compact controls',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.centerLeft,
+          child: SessionToolbarSurface(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SessionStatusPill(
+                    dotColor: Colors.green,
+                    label: 'WebRTC · 1 ms · 20 fps',
+                    onPressed: null,
+                    compact: true,
+                  ),
+                  SessionToolbarPillVisual(
+                    icon: Icon(Icons.fullscreen_rounded),
+                    compact: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    expect(tester.getSize(find.byType(SessionToolbarSurface)).width,
+        DesktopSessionStyle.buttonSize);
+    expect(find.text('WebRTC · 1 ms · 20 fps'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

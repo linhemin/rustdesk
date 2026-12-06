@@ -186,43 +186,46 @@ class SessionToolbarPillVisual extends StatelessWidget {
         borderRadius: BorderRadius.circular(height / 2),
         border: Border.all(color: border, width: 1),
       ),
-      alignment: Alignment.center,
-      child: showLabel
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                themedIcon,
-                const SizedBox(width: 5),
-                Text(
-                  label!,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.1,
-                    fontWeight: (destructive || active || open)
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                    color: fg,
-                  ),
-                ),
-                if (hasDropdown) ...[
-                  const SizedBox(width: 2),
-                  AnimatedRotation(
-                    turns: open ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 150),
-                    curve: Curves.easeOut,
-                    child: Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 14,
-                      color: fg.withOpacity(open ? 1.0 : 0.72),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: showLabel
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  themedIcon,
+                  const SizedBox(width: 5),
+                  Text(
+                    label!,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.1,
+                      fontWeight: (destructive || active || open)
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: fg,
                     ),
                   ),
+                  if (hasDropdown) ...[
+                    const SizedBox(width: 2),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      curve: Curves.easeOut,
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 14,
+                        color: fg.withOpacity(open ? 1.0 : 0.72),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            )
-          : themedIcon,
+              )
+            : themedIcon,
+      ),
     );
   }
 }
@@ -308,46 +311,49 @@ class _SessionStatusPillState extends State<SessionStatusPill> {
               border: Border.all(
                   color: _focused ? color : border, width: _focused ? 1.4 : 1),
             ),
-            alignment: Alignment.center,
-            child: widget.compact
-                ? Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                    ),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                        ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: widget.compact
+                  ? Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        widget.label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontSize: 12,
-                          height: 1.1,
-                          fontWeight: FontWeight.w500,
-                          color: theme.colorScheme.onSurface,
-                          fontFeatures: const [ui.FontFeature.tabularFigures()],
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                      ),
-                      if (widget.trailing != null) ...[
-                        const SizedBox(width: 4),
-                        widget.trailing!,
+                        const SizedBox(width: 6),
+                        Text(
+                          widget.label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontSize: 12,
+                            height: 1.1,
+                            fontWeight: FontWeight.w500,
+                            color: theme.colorScheme.onSurface,
+                            fontFeatures: const [ui.FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        if (widget.trailing != null) ...[
+                          const SizedBox(width: 4),
+                          widget.trailing!,
+                        ],
                       ],
-                    ],
-                  ),
+                    ),
+            ),
           ),
         ),
       ),
