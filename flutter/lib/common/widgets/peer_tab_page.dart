@@ -1006,7 +1006,7 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
         const SingleActivator(LogicalKeyboardKey.escape): _clearAndClose,
       },
       child: Container(
-          width: stateGlobal.isPortrait.isTrue ? 132 : 180,
+          width: stateGlobal.isPortrait.isTrue ? 120 : 180,
           decoration: BoxDecoration(
             color: usesWorkspaceStyle
                 ? WorkspaceStyle.well(context)
