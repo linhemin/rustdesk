@@ -136,11 +136,9 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
         final compact = constraints.maxWidth < 720;
         final screen = selected == 2
             ? settings()
-            : selected == 1 && !compact
-                ? identity()
-                : compact
-                    ? directory()
-                    : composer();
+            : selected == 1
+                ? (compact ? mobileConnect() : identity())
+                : (compact ? directory() : composer());
         final body = ListView(
             padding: EdgeInsets.symmetric(
                 horizontal: compact ? 16 : 24, vertical: compact ? 12 : 18),
@@ -162,32 +160,6 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
         }
         return Column(children: [
           Expanded(child: body),
-          if (selected != 2)
-            Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(46)),
-                    onPressed: () => showModalBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        constraints: const BoxConstraints(maxWidth: 390),
-                        builder: (context) => SafeArea(
-                            child: SingleChildScrollView(
-                                padding: EdgeInsets.fromLTRB(
-                                    16,
-                                    16,
-                                    16,
-                                    16 +
-                                        MediaQuery.viewInsetsOf(context)
-                                            .bottom),
-                                child: formPanel(onSubmit: () {
-                                  Navigator.of(context).pop();
-                                  previewAction();
-                                })))),
-                    icon: const Icon(Icons.north_east_rounded),
-                    label: const Text('Connect'))),
           Container(
             decoration: BoxDecoration(
               border: Border(
@@ -195,17 +167,29 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
               ),
             ),
             child: BottomNavigationBar(
-                currentIndex: selected == 2 ? 1 : 0,
-                onTap: (i) => setState(() => selected = i == 1 ? 2 : 0),
+                type: BottomNavigationBarType.fixed,
+                currentIndex: selected,
+                onTap: (i) => setState(() => selected = i),
                 items: const [
                   BottomNavigationBarItem(
-                      icon: Icon(Icons.devices_outlined), label: 'Connection'),
+                      icon: Icon(Icons.devices_outlined), label: 'Devices'),
                   BottomNavigationBarItem(
-                      icon: Icon(Icons.tune_rounded), label: 'Settings')
+                      icon: Icon(Icons.north_east_rounded), label: 'Connect'),
+                  BottomNavigationBarItem(
+                      icon: Icon(Icons.tune_rounded), label: 'Settings'),
                 ]),
           ),
         ]);
       });
+
+  Widget mobileConnect() =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const WorkspaceHeading(title: 'Connect'),
+        const SizedBox(height: 12),
+        formPanel(),
+        const SizedBox(height: 14),
+        identity(),
+      ]);
 
   Widget identity() => Align(
         alignment: AlignmentDirectional.topStart,

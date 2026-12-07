@@ -72,22 +72,34 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(const RustDeskPreview());
     expect(find.byType(BottomNavigationBar), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(BottomNavigationBar),
+            matching: find.text('Devices')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(BottomNavigationBar),
+            matching: find.text('Connect')),
+        findsOneWidget);
+    expect(find.byType(ElevatedButton), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Dark appearance'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Connect'));
+    await tester.tap(find.descendant(
+        of: find.byType(BottomNavigationBar), matching: find.text('Connect')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), '123 456 789');
-    await tester.tap(find.descendant(
-        of: find.byType(BottomSheet), matching: find.text('Connect')));
+    await tester.tap(find.ancestor(
+        of: find.text('Connect'), matching: find.bySubtype<ElevatedButton>()));
     await tester.pumpAndSettle();
-    expect(find.byType(TextFormField), findsNothing);
     expect(find.text('UI preview only — no remote connection is made.'),
         findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.descendant(
+        of: find.byType(BottomNavigationBar), matching: find.text('Settings')));
     await tester.pumpAndSettle();
     expect(find.text('Preferences'), findsOneWidget);
     expect(tester.takeException(), isNull);

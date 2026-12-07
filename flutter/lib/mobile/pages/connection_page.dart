@@ -22,16 +22,43 @@ import '../mobile_remote_sessions.dart';
 import '../phone_microphone.dart';
 import 'home_page.dart';
 import 'phone_microphone_page.dart';
+import 'scan_page.dart';
+
+enum MobileConnectionTabMode { full, devices, connect }
 
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget implements PageShape {
-  ConnectionPage({Key? key, required this.appBarActions}) : super(key: key);
+  ConnectionPage({
+    Key? key,
+    required this.appBarActions,
+    this.mode = MobileConnectionTabMode.full,
+  }) : super(key: key);
+
+  final MobileConnectionTabMode mode;
 
   @override
-  final icon = const Icon(Icons.connected_tv);
+  Widget get icon {
+    switch (mode) {
+      case MobileConnectionTabMode.devices:
+        return const Icon(Icons.devices_rounded);
+      case MobileConnectionTabMode.connect:
+        return const Icon(Icons.north_east_rounded);
+      case MobileConnectionTabMode.full:
+        return const Icon(Icons.connected_tv);
+    }
+  }
 
   @override
-  final title = translate("Connection");
+  String get title {
+    switch (mode) {
+      case MobileConnectionTabMode.devices:
+        return translate("My devices");
+      case MobileConnectionTabMode.connect:
+        return translate("Connect");
+      case MobileConnectionTabMode.full:
+        return translate("Connection");
+    }
+  }
 
   @override
   final List<Widget> appBarActions;
@@ -56,38 +83,113 @@ class _ConnectionPageState extends State<ConnectionPage> {
   // https://github.com/flutter/flutter/issues/157244
   Iterable<Peer> _autocompleteOpts = [];
 
-  _ConnectionPageState() {
-    if (!isWeb) _uniLinksSubscription = listenUniLinks();
-    _idController.addListener(() {
-      _idEmpty.value = _idController.text.isEmpty;
-    });
-    Get.put<IDTextEditingController>(_idController);
-  }
+  _ConnectionPageState();
+
+  bool get _managesRemoteInput =>
+      widget.mode != MobileConnectionTabMode.devices;
 
   @override
   void initState() {
     super.initState();
-    _allPeersLoader.init(setState);
-    if (isIOS) _allPeersLoader.getAllPeers();
-    _idFocusNode.addListener(onFocusChanged);
-    if (_idController.text.isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        final lastRemoteId = await bind.mainGetLastRemoteId();
-        if (mounted &&
-            _idController.text.isEmpty &&
-            lastRemoteId != _idController.id) {
-          setState(() {
-            _idController.id = lastRemoteId;
-          });
-        }
+    if (_managesRemoteInput) {
+      if (!isWeb) _uniLinksSubscription = listenUniLinks();
+      _idController.addListener(() {
+        _idEmpty.value = _idController.text.isEmpty;
       });
+      Get.put<IDTextEditingController>(_idController);
+      _allPeersLoader.init(setState);
+      if (isIOS) _allPeersLoader.getAllPeers();
+      _idFocusNode.addListener(onFocusChanged);
+      if (_idController.text.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          final lastRemoteId = await bind.mainGetLastRemoteId();
+          if (mounted &&
+              _idController.text.isEmpty &&
+              lastRemoteId != _idController.id) {
+            setState(() {
+              _idController.id = lastRemoteId;
+            });
+          }
+        });
+      }
+      Get.put<TextEditingController>(_idEditingController);
     }
-    Get.put<TextEditingController>(_idEditingController);
   }
 
   @override
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
+    if (widget.mode == MobileConnectionTabMode.devices) {
+      return SafeArea(
+        top: false,
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _ActiveMobileSessions(),
+            if (!bind.isCustomClient() && !isIOS)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
+              ),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: isIOS ? 16 : 10),
+                child: PeerTabPage(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (widget.mode == MobileConnectionTabMode.connect) {
+      final theme = Theme.of(context);
+      return SafeArea(
+        top: false,
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            const _ActiveMobileSessions(),
+            WorkspacePanel(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    translate('Control Remote Desktop'),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildRemoteIDTextField(),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            WorkspacePanel(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: const WorkspaceIconTile(
+                  icon: Icons.qr_code_scanner_rounded,
+                  color: WorkspaceStyle.blue,
+                ),
+                title: Text(translate('Scan QR code')),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: theme.hintColor,
+                ),
+                onTap: () => ScanPage.openConnection(context),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     if (isIOS) {
       return IPhoneDeviceWorkspace(
         devices: PeerTabPage(),
@@ -478,17 +580,19 @@ class _ConnectionPageState extends State<ConnectionPage> {
   @override
   void dispose() {
     _uniLinksSubscription?.cancel();
+    if (_managesRemoteInput) {
+      _idFocusNode.removeListener(onFocusChanged);
+      _allPeersLoader.clear();
+      if (Get.isRegistered<IDTextEditingController>()) {
+        Get.delete<IDTextEditingController>();
+      }
+      if (Get.isRegistered<TextEditingController>()) {
+        Get.delete<TextEditingController>();
+      }
+    }
     _idController.dispose();
-    _idFocusNode.removeListener(onFocusChanged);
-    _allPeersLoader.clear();
     _idFocusNode.dispose();
     _idEditingController.dispose();
-    if (Get.isRegistered<IDTextEditingController>()) {
-      Get.delete<IDTextEditingController>();
-    }
-    if (Get.isRegistered<TextEditingController>()) {
-      Get.delete<TextEditingController>();
-    }
     super.dispose();
   }
 }

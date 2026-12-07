@@ -61,9 +61,20 @@ class HomePageState extends State<HomePage> {
   void initPages() {
     _pages.clear();
     if (!bind.isIncomingOnly()) {
-      _pages.add(ConnectionPage(
-        appBarActions: [],
-      ));
+      if (isIOS || isAndroid) {
+        _pages.add(ConnectionPage(
+          appBarActions: [],
+          mode: MobileConnectionTabMode.devices,
+        ));
+        _pages.add(ConnectionPage(
+          appBarActions: [],
+          mode: MobileConnectionTabMode.connect,
+        ));
+      } else {
+        _pages.add(ConnectionPage(
+          appBarActions: [],
+        ));
+      }
       if (isIOS) _pages.add(IOSFilesPage());
     }
     if (isAndroid && !bind.isOutgoingOnly()) {
@@ -168,7 +179,10 @@ class HomePageState extends State<HomePage> {
                           page is SettingsPage
                               ? 'gearshape'
                               : page is ConnectionPage
-                                  ? 'display.2'
+                                  ? (page.mode ==
+                                          MobileConnectionTabMode.connect
+                                      ? 'arrow.up.right.circle'
+                                      : 'display.2')
                                   : 'folder'
                       ],
                       selected: _selectedIndex,
