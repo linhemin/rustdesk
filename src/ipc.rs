@@ -1751,9 +1751,35 @@ where
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn get_config(name: &str) -> ResultType<Option<String>> {
-    get_config_async(name, 1_000).await
+fn block_on_current_thread<F, T>(future: F) -> ResultType<T>
+where
+    F: std::future::Future<Output = ResultType<T>>,
+{
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    rt.block_on(future)
+}
+
+fn block_on_current_thread_or_else<F, T, D>(future: F, fallback: D) -> T
+where
+    F: std::future::Future<Output = T>,
+    D: FnOnce() -> T,
+{
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt.block_on(future),
+        Err(err) => {
+            log::error!("Failed building IPC runtime: {err}");
+            fallback()
+        }
+    }
+}
+
+pub fn get_config(name: &str) -> ResultType<Option<String>> {
+    block_on_current_thread(get_config_async(name, 1_000))
 }
 
 async fn get_config_async(name: &str, ms_timeout: u64) -> ResultType<Option<String>> {
@@ -1773,9 +1799,8 @@ pub async fn set_config_async(name: &str, value: String) -> ResultType<()> {
     Ok(())
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_data(data: &Data) -> ResultType<()> {
-    set_data_async(data).await
+pub fn set_data(data: &Data) -> ResultType<()> {
+    block_on_current_thread(set_data_async(data))
 }
 
 async fn set_data_async(data: &Data) -> ResultType<()> {
@@ -1784,9 +1809,8 @@ async fn set_data_async(data: &Data) -> ResultType<()> {
     Ok(())
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_config(name: &str, value: String) -> ResultType<()> {
-    set_config_async(name, value).await
+pub fn set_config(name: &str, value: String) -> ResultType<()> {
+    block_on_current_thread(set_config_async(name, value))
 }
 
 pub fn update_temporary_password() -> ResultType<()> {
@@ -1859,9 +1883,8 @@ pub fn set_permanent_password(v: String) -> ResultType<()> {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_permanent_password_with_ack(v: String) -> ResultType<bool> {
-    set_permanent_password_with_ack_async(v).await
+pub fn set_permanent_password_with_ack(v: String) -> ResultType<bool> {
+    block_on_current_thread(set_permanent_password_with_ack_async(v))
 }
 
 async fn set_permanent_password_with_ack_async(v: String) -> ResultType<bool> {
@@ -2029,9 +2052,8 @@ pub async fn get_options_async() -> HashMap<String, String> {
     get_options_(1000).await.unwrap_or(Config::get_options())
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn get_options() -> HashMap<String, String> {
-    get_options_async().await
+pub fn get_options() -> HashMap<String, String> {
+    block_on_current_thread_or_else(get_options_async(), Config::get_options)
 }
 
 pub async fn get_option_async(key: &str) -> String {
@@ -2052,31 +2074,32 @@ pub fn set_option(key: &str, value: &str) {
     allow_err!(set_options(options));
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_options(value: HashMap<String, String>) -> ResultType<()> {
-    let _nat = CheckTestNatType::new();
-    let affected = crate::trusted_devices::config::changes_authentication(&value);
-    let connection = connect(1000, "").await;
-    if affected && connection.is_err() {
-        bail!("The host is unavailable; authentication settings were not changed");
-    }
-    if let Ok(mut c) = connection {
-        c.send(&Data::Options(Some(value.clone()))).await?;
-        // do not put below before connect, because we need to check should_exit
-        match c.next_timeout(1000).await {
-            #[cfg(target_os = "windows")]
-            Ok(Some(Data::Options(None))) if affected => {
-                sync_security_config_from_server(&mut c).await?;
-            }
-            Ok(Some(Data::Options(None))) => {}
-            Ok(Some(Data::SecurityConfigError(error))) => bail!(error),
-            Err(error) if affected => return Err(error),
-            _ if affected => bail!("The host did not confirm the configuration update"),
-            _ => {}
+pub fn set_options(value: HashMap<String, String>) -> ResultType<()> {
+    block_on_current_thread(async move {
+        let _nat = CheckTestNatType::new();
+        let affected = crate::trusted_devices::config::changes_authentication(&value);
+        let connection = connect(1000, "").await;
+        if affected && connection.is_err() {
+            bail!("The host is unavailable; authentication settings were not changed");
         }
-    }
-    Config::set_options(value);
-    Ok(())
+        if let Ok(mut c) = connection {
+            c.send(&Data::Options(Some(value.clone()))).await?;
+            // do not put below before connect, because we need to check should_exit
+            match c.next_timeout(1000).await {
+                #[cfg(target_os = "windows")]
+                Ok(Some(Data::Options(None))) if affected => {
+                    sync_security_config_from_server(&mut c).await?;
+                }
+                Ok(Some(Data::Options(None))) => {}
+                Ok(Some(Data::SecurityConfigError(error))) => bail!(error),
+                Err(error) if affected => return Err(error),
+                _ if affected => bail!("The host did not confirm the configuration update"),
+                _ => {}
+            }
+        }
+        Config::set_options(value);
+        Ok(())
+    })
 }
 
 #[inline]
@@ -2120,24 +2143,24 @@ pub async fn get_socks_async(ms_timeout: u64) -> Option<config::Socks5Server> {
     get_socks_(ms_timeout).await.unwrap_or(Config::get_socks())
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn get_socks() -> Option<config::Socks5Server> {
-    get_socks_async(1_000).await
+pub fn get_socks() -> Option<config::Socks5Server> {
+    block_on_current_thread_or_else(get_socks_async(1_000), Config::get_socks)
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_socks(value: config::Socks5Server) -> ResultType<()> {
-    let _nat = CheckTestNatType::new();
-    Config::set_socks(if value.proxy.is_empty() {
-        None
-    } else {
-        Some(value.clone())
-    });
-    connect(1_000, "")
-        .await?
-        .send(&Data::Socks(Some(value)))
-        .await?;
-    Ok(())
+pub fn set_socks(value: config::Socks5Server) -> ResultType<()> {
+    block_on_current_thread(async move {
+        let _nat = CheckTestNatType::new();
+        Config::set_socks(if value.proxy.is_empty() {
+            None
+        } else {
+            Some(value.clone())
+        });
+        connect(1_000, "")
+            .await?
+            .send(&Data::Socks(Some(value)))
+            .await?;
+        Ok(())
+    })
 }
 
 async fn get_socks_ws_(ms_timeout: u64) -> ResultType<(Option<config::Socks5Server>, String)> {
@@ -2155,38 +2178,51 @@ async fn get_socks_ws_(ms_timeout: u64) -> ResultType<(Option<config::Socks5Serv
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn get_socks_ws() -> (Option<config::Socks5Server>, String) {
-    get_socks_ws_(1_000).await.unwrap_or((
-        Config::get_socks(),
-        Config::get_option(OPTION_ALLOW_WEBSOCKET),
-    ))
+pub fn get_socks_ws() -> (Option<config::Socks5Server>, String) {
+    block_on_current_thread_or_else(
+        async {
+            get_socks_ws_(1_000).await.unwrap_or((
+                Config::get_socks(),
+                Config::get_option(OPTION_ALLOW_WEBSOCKET),
+            ))
+        },
+        || {
+            (
+                Config::get_socks(),
+                Config::get_option(OPTION_ALLOW_WEBSOCKET),
+            )
+        },
+    )
 }
 
 pub fn get_proxy_status() -> bool {
     Config::get_socks().is_some()
 }
-#[tokio::main(flavor = "current_thread")]
-pub async fn test_rendezvous_server() -> ResultType<()> {
-    let mut c = connect(1000, "").await?;
-    c.send(&Data::TestRendezvousServer).await?;
-    Ok(())
+
+pub fn test_rendezvous_server() -> ResultType<()> {
+    block_on_current_thread(async {
+        let mut c = connect(1000, "").await?;
+        c.send(&Data::TestRendezvousServer).await?;
+        Ok(())
+    })
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn notify_deployed() -> ResultType<()> {
-    let mut c = connect(1000, "").await?;
-    c.send(&Data::Deployed).await?;
-    Ok(())
+pub fn notify_deployed() -> ResultType<()> {
+    block_on_current_thread(async {
+        let mut c = connect(1000, "").await?;
+        c.send(&Data::Deployed).await?;
+        Ok(())
+    })
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn send_url_scheme(url: String) -> ResultType<()> {
-    connect(1_000, "_url")
-        .await?
-        .send(&Data::UrlLink(url))
-        .await?;
-    Ok(())
+pub fn send_url_scheme(url: String) -> ResultType<()> {
+    block_on_current_thread(async move {
+        connect(1_000, "_url")
+            .await?
+            .send(&Data::UrlLink(url))
+            .await?;
+        Ok(())
+    })
 }
 
 // Emit `close` events to ipc.
@@ -2205,10 +2241,11 @@ pub async fn connect_to_user_session(usid: Option<u32>) -> ResultType<()> {
     Ok(())
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn notify_server_to_check_hwcodec() -> ResultType<()> {
-    connect(1_000, "").await?.send(&&Data::CheckHwcodec).await?;
-    Ok(())
+pub fn notify_server_to_check_hwcodec() -> ResultType<()> {
+    block_on_current_thread(async {
+        connect(1_000, "").await?.send(&&Data::CheckHwcodec).await?;
+        Ok(())
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -2223,25 +2260,26 @@ pub async fn get_port_forward_session_count(ms_timeout: u64) -> ResultType<usize
 
 #[cfg(feature = "hwcodec")]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[tokio::main(flavor = "current_thread")]
-pub async fn get_hwcodec_config_from_server() -> ResultType<()> {
+pub fn get_hwcodec_config_from_server() -> ResultType<()> {
     if !scrap::codec::enable_hwcodec_option() || scrap::hwcodec::HwCodecConfig::already_set() {
         return Ok(());
     }
-    let mut c = connect(50, "").await?;
-    c.send(&Data::HwCodecConfig(None)).await?;
-    if let Some(Data::HwCodecConfig(v)) = c.next_timeout(50).await? {
-        match v {
-            Some(v) => {
-                scrap::hwcodec::HwCodecConfig::set(v);
-                return Ok(());
-            }
-            None => {
-                bail!("hwcodec config is none");
+    block_on_current_thread(async {
+        let mut c = connect(50, "").await?;
+        c.send(&Data::HwCodecConfig(None)).await?;
+        if let Some(Data::HwCodecConfig(v)) = c.next_timeout(50).await? {
+            match v {
+                Some(v) => {
+                    scrap::hwcodec::HwCodecConfig::set(v);
+                    return Ok(());
+                }
+                None => {
+                    bail!("hwcodec config is none");
+                }
             }
         }
-    }
-    bail!("failed to get hwcodec config");
+        bail!("failed to get hwcodec config");
+    })
 }
 
 #[cfg(feature = "hwcodec")]
@@ -2316,11 +2354,12 @@ pub async fn clear_wayland_screencast_restore_token(key: String) -> ResultType<b
     feature = "flutter",
     not(any(target_os = "android", target_os = "ios"))
 ))]
-#[tokio::main(flavor = "current_thread")]
-pub async fn update_controlling_session_count(count: usize) -> ResultType<()> {
-    let mut c = connect(1000, "").await?;
-    c.send(&Data::ControllingSessionCount(count)).await?;
-    Ok(())
+pub fn update_controlling_session_count(count: usize) -> ResultType<()> {
+    block_on_current_thread(async move {
+        let mut c = connect(1000, "").await?;
+        c.send(&Data::ControllingSessionCount(count)).await?;
+        Ok(())
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -2413,14 +2452,15 @@ async fn handle_wayland_screencast_restore_token(
     return Ok(None);
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_install_option(k: String, v: String) -> ResultType<()> {
-    if let Ok(mut c) = connect(1000, "").await {
-        c.send(&&Data::InstallOption(Some((k, v)))).await?;
-        // do not put below before connect, because we need to check should_exit
-        c.next_timeout(1000).await.ok();
-    }
-    Ok(())
+pub fn set_install_option(k: String, v: String) -> ResultType<()> {
+    block_on_current_thread(async move {
+        if let Ok(mut c) = connect(1000, "").await {
+            c.send(&&Data::InstallOption(Some((k, v)))).await?;
+            // do not put below before connect, because we need to check should_exit
+            c.next_timeout(1000).await.ok();
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -2468,5 +2508,18 @@ mod test {
     #[test]
     fn test_select_server_uid_fails_when_multiple_servers_are_ambiguous() {
         assert!(select_server_uid_for_user_main_ipc(&[501, 502], None, false).is_err());
+    }
+
+    #[test]
+    fn test_block_on_current_thread_runs_and_propagates_result() {
+        let ok: super::ResultType<i32> = super::block_on_current_thread(async { Ok(42) });
+        assert_eq!(ok.unwrap(), 42);
+
+        let err: super::ResultType<i32> =
+            super::block_on_current_thread(async { hbb_common::bail!("ipc failed") });
+        assert!(err.is_err());
+
+        let val = super::block_on_current_thread_or_else(async { "live" }, || "fallback");
+        assert_eq!(val, "live");
     }
 }

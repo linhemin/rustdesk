@@ -46,6 +46,8 @@ pub fn core_main() -> Option<CoreMainAction> {
     if !crate::common::global_init() {
         return None;
     }
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::raise_nofile_limit();
     crate::load_custom_client();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
