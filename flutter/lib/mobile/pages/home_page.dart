@@ -63,10 +63,12 @@ class HomePageState extends State<HomePage> {
     if (!bind.isIncomingOnly()) {
       if (isIOS || isAndroid) {
         _pages.add(ConnectionPage(
+          key: const ValueKey(MobileConnectionTabMode.devices),
           appBarActions: [],
           mode: MobileConnectionTabMode.devices,
         ));
         _pages.add(ConnectionPage(
+          key: const ValueKey(MobileConnectionTabMode.connect),
           appBarActions: [],
           mode: MobileConnectionTabMode.connect,
         ));
