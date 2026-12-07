@@ -4024,6 +4024,9 @@ class CursorModel with ChangeNotifier {
     }
     _x = double.parse(evt['x']);
     _y = double.parse(evt['y']);
+    if (isMobile) {
+      parent.target?.inputModel.invalidateMoveCoalescer();
+    }
     try {
       RemoteCursorMovedState.find(id).value = true;
     } catch (e) {

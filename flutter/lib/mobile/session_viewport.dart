@@ -348,12 +348,16 @@ class PointerMoveCoalescer {
   final List<_CoalescedBarrier> _barriers = <_CoalescedBarrier>[];
   Future<void>? _activeFuture;
 
+  void invalidateLastSent() {
+    _lastSentX = null;
+    _lastSentY = null;
+  }
+
   void reset() {
     _pendingForce = false;
     _pendingX = null;
     _pendingY = null;
-    _lastSentX = null;
-    _lastSentY = null;
+    invalidateLastSent();
   }
 
   Future<void> send(double x, double y, {bool force = false}) {
@@ -380,6 +384,7 @@ class PointerMoveCoalescer {
   /// ensuring moves queued after this call execute after [action].
   Future<void> enqueueBarrier(Future<void> Function() action) {
     if (!_inFlight && _pendingX == null && _barriers.isEmpty) {
+      invalidateLastSent();
       return action();
     }
     final barrier = _CoalescedBarrier(
@@ -427,6 +432,7 @@ class PointerMoveCoalescer {
           }
           try {
             await barrier.action();
+            invalidateLastSent();
             barrier.completer.complete();
           } catch (error, stackTrace) {
             barrier.completer.completeError(error, stackTrace);

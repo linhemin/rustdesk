@@ -71,6 +71,12 @@ void main() {
     // Sub-pixel jitter rounding to the same remote pixel is skipped.
     await coalescer.send(18.6, 30.4);
     expect(sent, [(10, 20), (19, 30)]);
+
+    // After host moves the cursor (invalidateLastSent), repeating the same
+    // coordinate resends instead of being deduplicated.
+    coalescer.invalidateLastSent();
+    await coalescer.send(19.0, 30.0);
+    expect(sent, [(10, 20), (19, 30), (19, 30)]);
   });
 
   test('PointerMoveCoalescer barrier preserves press ordering before drag move',

@@ -1425,6 +1425,10 @@ class InputModel {
     ),
   );
 
+  void invalidateMoveCoalescer() {
+    _moveCoalescer.invalidateLastSent();
+  }
+
   /// Send scroll event with scroll distance [y].
   Future<void> scroll(int y) async {
     if (isViewCamera) return;
