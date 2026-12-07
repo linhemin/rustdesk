@@ -383,10 +383,6 @@ class PointerMoveCoalescer {
   /// Runs [action] after any moves queued before this call complete, while
   /// ensuring moves queued after this call execute after [action].
   Future<void> enqueueBarrier(Future<void> Function() action) {
-    if (!_inFlight && _pendingX == null && _barriers.isEmpty) {
-      invalidateLastSent();
-      return action();
-    }
     final barrier = _CoalescedBarrier(
       beforeX: _pendingX,
       beforeY: _pendingY,

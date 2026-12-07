@@ -103,6 +103,29 @@ void main() {
     expect(events, ['move:100,200', 'down', 'move:140,230']);
   });
 
+  test('PointerMoveCoalescer idle barrier completes before subsequent moves',
+      () async {
+    final events = <String>[];
+    final gate = Completer<void>();
+    final coalescer = PointerMoveCoalescer((x, y) async {
+      events.add('move:$x,$y');
+    });
+
+    final fDown = coalescer.enqueueBarrier(() async {
+      events.add('down:start');
+      await gate.future;
+      events.add('down:done');
+    });
+    final fMove = coalescer.send(8, 9);
+
+    expect(events, ['down:start']);
+    gate.complete();
+    await Future.wait([fDown, fMove]);
+    await coalescer.flush();
+
+    expect(events, ['down:start', 'down:done', 'move:8,9']);
+  });
+
   testWidgets('AwesunFlutterOverlay drags pointer and VSync edge-pans smoothly',
       (tester) async {
     final moves = <Offset>[];
