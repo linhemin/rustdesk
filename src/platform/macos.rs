@@ -2137,6 +2137,60 @@ pub(crate) fn get_bundle_id() -> Option<String> {
     }
 }
 
+fn compute_target_nofile_limit(cur: u64, max: u64, target: u64) -> Option<u64> {
+    let desired = max.min(target);
+    if cur < desired {
+        Some(desired)
+    } else {
+        None
+    }
+}
+
+// GUI apps launched by launchd inherit a soft RLIMIT_NOFILE of 256, which
+// RustDesk can exhaust under active Flutter + Tokio + WebRTC sessions.
+pub fn raise_nofile_limit() {
+    use hbb_common::libc;
+
+    const TARGET_NOFILE_LIMIT: u64 = 10240;
+
+    let mut rlim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut rlim) } != 0 {
+        log::warn!(
+            "Failed to read RLIMIT_NOFILE: {}",
+            std::io::Error::last_os_error()
+        );
+        return;
+    }
+    let Some(desired) = compute_target_nofile_limit(
+        rlim.rlim_cur as u64,
+        rlim.rlim_max as u64,
+        TARGET_NOFILE_LIMIT,
+    ) else {
+        return;
+    };
+    let updated = libc::rlimit {
+        rlim_cur: desired as libc::rlim_t,
+        rlim_max: rlim.rlim_max,
+    };
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &updated) } != 0 {
+        log::warn!(
+            "Failed to raise RLIMIT_NOFILE from {} to {}: {}",
+            rlim.rlim_cur,
+            desired,
+            std::io::Error::last_os_error()
+        );
+    } else {
+        log::info!(
+            "Raised RLIMIT_NOFILE from {} to {}",
+            rlim.rlim_cur,
+            desired
+        );
+    }
+}
+
 #[cfg(test)]
 mod update_tests {
     use super::*;
@@ -2213,5 +2267,28 @@ mod update_tests {
         }
 
         std::fs::remove_dir_all(test_dir).unwrap();
+    }
+
+    #[test]
+    fn compute_target_nofile_limit_raises_launchd_default_without_lowering() {
+        assert_eq!(compute_target_nofile_limit(256, u64::MAX, 10240), Some(10240));
+        assert_eq!(compute_target_nofile_limit(256, 4096, 10240), Some(4096));
+        assert_eq!(compute_target_nofile_limit(65536, u64::MAX, 10240), None);
+        assert_eq!(compute_target_nofile_limit(10240, u64::MAX, 10240), None);
+    }
+
+    #[test]
+    fn raise_nofile_limit_ensures_soft_limit_floor() {
+        use hbb_common::libc;
+
+        raise_nofile_limit();
+
+        let mut rlim = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut rlim) }, 0);
+        let expected_floor = (rlim.rlim_max as u64).min(10240);
+        assert!(rlim.rlim_cur as u64 >= expected_floor);
     }
 }
