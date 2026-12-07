@@ -206,6 +206,9 @@ class _PeerTabPageState extends State<PeerTabPage>
                       hoverColor: selected
                           ? Colors.transparent
                           : Theme.of(context).hoverColor,
+                      focusColor: selected ? Colors.transparent : null,
+                      highlightColor: selected ? Colors.transparent : null,
+                      splashColor: selected ? Colors.transparent : null,
                       child: Container(
                         decoration: selected ? decoBorder : null,
                         child: labeled
@@ -227,7 +230,7 @@ class _PeerTabPageState extends State<PeerTabPage>
                               ]).paddingSymmetric(horizontal: 10)
                             : Icon(model.tabIcon(t), color: color)
                                 .paddingSymmetric(horizontal: 4),
-                      ).paddingSymmetric(horizontal: 4),
+                      ),
                       onTap: isOptionFixed(kOptionPeerTabIndex)
                           ? null
                           : () async {
@@ -235,7 +238,7 @@ class _PeerTabPageState extends State<PeerTabPage>
                               await bind.setLocalFlutterOption(
                                   k: kOptionPeerTabIndex, v: t.toString());
                             },
-                    ),
+                    ).paddingSymmetric(horizontal: 4),
                   ));
         }).toList());
     return labeled ? HorizontalScrollFade(child: list) : list;
