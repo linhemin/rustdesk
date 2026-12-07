@@ -328,8 +328,9 @@ private final class AwesunMouseInput: UIView {
     private var hubTap: Task<Void, Never>?
     private var wheelAngle: Double?
     private var wheelRemainder = 0.0
-    private var panTimer: Timer?
-    private let panInterval: TimeInterval = 1.0 / 30.0
+    private var panDisplayLink: CADisplayLink?
+    private var lastPanTimestamp: CFTimeInterval = 0
+    private let maxPanStepInterval: TimeInterval = 0.05
     private enum PanTravel {
         case outward(peak: CGFloat)
         case braked(low: CGFloat)
@@ -601,23 +602,27 @@ private final class AwesunMouseInput: UIView {
             }
             panTravel = .outward(peak: excursion)
         }
-        guard panTimer == nil else { return }
-        let timer = Timer(timeInterval: panInterval, repeats: true) { [weak self] timer in
-            if self == nil {
-                timer.invalidate()
-                return
-            }
-            Task { @MainActor [weak self] in
-                guard let self = self, self.panTimer === timer else { return }
-                self.advancePanning()
-            }
-        }
-        panTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-        advancePanning()
+        guard panDisplayLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(handlePanDisplayLink(_:)))
+        lastPanTimestamp = 0
+        panDisplayLink = link
+        link.add(to: .main, forMode: .common)
+        advancePanning(dt: 1.0 / 60.0)
     }
 
-    private func advancePanning() {
+    @objc private func handlePanDisplayLink(_ link: CADisplayLink) {
+        let dt: TimeInterval
+        if lastPanTimestamp == 0 {
+            dt = min(max(link.duration, 1.0 / 120.0), maxPanStepInterval)
+        } else {
+            dt = min(max(link.timestamp - lastPanTimestamp, 0), maxPanStepInterval)
+        }
+        lastPanTimestamp = link.timestamp
+        guard dt > 0 else { return }
+        advancePanning(dt: dt)
+    }
+
+    private func advancePanning(dt: TimeInterval) {
         guard let surface = surface, surface.mouseAvailable, !surface.isHidden else { cancel(); return }
         guard let contact = contact, !surface.model.displayLocked else {
             stopPanning()
@@ -630,13 +635,21 @@ private final class AwesunMouseInput: UIView {
             return
         }
         AwesunBridge.shared.virtualMove(to: layout.pointer, canvasDelta: CGSize(
-            width: velocity.width * panInterval, height: velocity.height * panInterval))
+            width: velocity.width * dt, height: velocity.height * dt))
     }
 
     private func stopPanning(interruptCanvas: Bool = false) {
-        if interruptCanvas || panTimer != nil { AwesunBridge.shared.command("interruptCanvasPan") }
-        panTimer?.invalidate()
-        panTimer = nil
+        if interruptCanvas || panDisplayLink != nil { AwesunBridge.shared.command("interruptCanvasPan") }
+        panDisplayLink?.invalidate()
+        panDisplayLink = nil
+        lastPanTimestamp = 0
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            stopPanning()
+        }
     }
 
     private func updateWheel(at point: CGPoint) {

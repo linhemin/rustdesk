@@ -51,6 +51,10 @@ struct AwesunGroupedAction: Identifiable {
     }
 }
 
+final class AwesunMousePosition: ObservableObject {
+    @Published var anchor: CGPoint?
+}
+
 final class AwesunSessionModel: ObservableObject {
     @Published var active = false
     @Published var keyboardInset: CGFloat = 0
@@ -71,7 +75,11 @@ final class AwesunSessionModel: ObservableObject {
     }
     @Published private(set) var mouseVisible = AwesunSessionModel.defaultMouseVisible()
     @Published private(set) var mouseCollapsed = !AwesunSessionModel.defaultMouseVisible()
-    @Published var mouseAnchor: CGPoint?
+    let mousePosition = AwesunMousePosition()
+    var mouseAnchor: CGPoint? {
+        get { mousePosition.anchor }
+        set { mousePosition.anchor = newValue }
+    }
     @Published var videoViewport: CGRect?
     @Published var holdsMouseInScreenSpace = false
     var mouseViewport: CGRect? { holdsMouseInScreenSpace ? nil : videoViewport }

@@ -2844,6 +2844,17 @@ class CanvasModel with ChangeNotifier {
     return true;
   }
 
+  pan(double dx, double dy) {
+    if (dx == 0 && dy == 0) return;
+    _x += dx;
+    _y += dy;
+    if (isMobile) {
+      _constrainMobileSessionCanvas();
+      isMobileCanvasChanged = true;
+    }
+    notifyListeners();
+  }
+
   panX(double dx) {
     _x += dx;
     if (isMobile) {
@@ -3311,6 +3322,9 @@ class CursorModel with ChangeNotifier {
   bool gotMouseControl = true;
   DateTime _lastPeerMouse = DateTime.now()
       .subtract(Duration(milliseconds: 3000 * kMouseControlTimeoutMSec));
+  final MobilePointerMotion _mobilePointerMotion = MobilePointerMotion();
+  DateTime? _lastLocalMobileMove;
+  static const int _kMobileCursorEchoGuardMs = 250;
   String peerId = '';
   WeakReference<FFI> parent;
 
@@ -3526,6 +3540,16 @@ class CursorModel with ChangeNotifier {
     return Offset(newX, newY);
   }
 
+  void resetMobilePointerMotion() {
+    _mobilePointerMotion.reset();
+  }
+
+  void _markLocalMobileMove() {
+    if (isMobile) {
+      _lastLocalMobileMove = DateTime.now();
+    }
+  }
+
   bool _moveLocalIfInRemoteRect(double x, double y) {
     final newPos = getRemotePosInRect(Offset(x, y));
     if (newPos == null) {
@@ -3533,6 +3557,7 @@ class CursorModel with ChangeNotifier {
     }
     _x = newPos.dx;
     _y = newPos.dy;
+    _markLocalMobileMove();
     notifyListeners();
     return true;
   }
@@ -3541,6 +3566,7 @@ class CursorModel with ChangeNotifier {
     final newPos = _getNewPos(x, y, adjust);
     _x = newPos.dx;
     _y = newPos.dy;
+    _markLocalMobileMove();
     notifyListeners();
   }
 
@@ -3552,18 +3578,29 @@ class CursorModel with ChangeNotifier {
     notifyListeners();
   }
 
-  updatePan(Offset delta, Offset localPosition, bool touchMode) async {
+  updatePan(Offset delta, Offset localPosition, bool touchMode,
+      {Duration? timestamp}) async {
     if (touchMode) {
       await _handleTouchMode(delta, localPosition);
       return;
     }
-    double dx = delta.dx;
-    double dy = delta.dy;
     if (parent.target?.imageModel.image == null) return;
     final canvasModel = parent.target?.canvasModel;
     final scale = canvasModel?.scale ?? 1.0;
-    dx /= scale;
-    dy /= scale;
+    double dx;
+    double dy;
+    if (isMobile) {
+      final mapped = _mobilePointerMotion.mapDelta(
+        delta,
+        scale: scale,
+        timestamp: timestamp,
+      );
+      dx = mapped.dx;
+      dy = mapped.dy;
+    } else {
+      dx = delta.dx / scale;
+      dy = delta.dy / scale;
+    }
     final rect = parent.target?.ffiModel.rect;
     if (rect == null) {
       // unreachable
@@ -3605,13 +3642,13 @@ class CursorModel with ChangeNotifier {
     dy = newPos.y - _y;
     _x = newPos.x;
     _y = newPos.y;
-    if (dx != 0 && step.canvasPanScreen.dx != 0) {
-      canvasModel?.panX(step.canvasPanScreen.dx);
-    }
-    if (dy != 0 && step.canvasPanScreen.dy != 0) {
-      canvasModel?.panY(step.canvasPanScreen.dy);
+    final panDx = dx != 0 ? step.canvasPanScreen.dx : 0.0;
+    final panDy = dy != 0 ? step.canvasPanScreen.dy : 0.0;
+    if (panDx != 0 || panDy != 0) {
+      canvasModel?.pan(panDx, panDy);
     }
 
+    _markLocalMobileMove();
     parent.target?.inputModel.moveMouse(_x, _y);
     notifyListeners();
   }
@@ -3975,12 +4012,21 @@ class CursorModel with ChangeNotifier {
 
   /// Update the cursor position.
   updateCursorPosition(Map<String, dynamic> evt, String id) async {
+    if (isMobile &&
+        _lastLocalMobileMove != null &&
+        DateTime.now().difference(_lastLocalMobileMove!).inMilliseconds <
+            _kMobileCursorEchoGuardMs) {
+      return;
+    }
     if (!isConnIn2Secs()) {
       gotMouseControl = false;
       _lastPeerMouse = DateTime.now();
     }
     _x = double.parse(evt['x']);
     _y = double.parse(evt['y']);
+    if (isMobile) {
+      parent.target?.inputModel.invalidateMoveCoalescer();
+    }
     try {
       RemoteCursorMovedState.find(id).value = true;
     } catch (e) {
@@ -4016,6 +4062,8 @@ class CursorModel with ChangeNotifier {
     _x = -10000;
     _image = null;
     _firstUpdateMouseTime = null;
+    _mobilePointerMotion.reset();
+    _lastLocalMobileMove = null;
     gotMouseControl = true;
     disposeImages();
 

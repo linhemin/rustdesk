@@ -1,7 +1,7 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../session_viewport.dart';
@@ -221,13 +221,14 @@ class AwesunFlutterOverlay extends StatefulWidget {
   State<AwesunFlutterOverlay> createState() => _AwesunFlutterOverlayState();
 }
 
-class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
+class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay>
+    with SingleTickerProviderStateMixin {
   static const double _dragThreshold = 5.0;
   static const double _scrollStepRadians = 0.30;
 
   late bool _mouseVisible = widget.initialMouseVisible;
   late bool _mouseCollapsed = widget.initialMouseCollapsed;
-  Offset? _mouseAnchor;
+  final ValueNotifier<Offset?> _mouseAnchor = ValueNotifier<Offset?>(null);
   bool _mouseDockRight = true;
   double _mouseDockFraction = 0.48;
 
@@ -249,9 +250,10 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
   late bool _tourOpen = widget.showFirstRunTour;
   int _tourStep = 0;
 
-  static const double _edgePanIntervalSec = 1.0 / 30.0;
+  static const double _maxEdgePanStepSec = 0.05;
   static const double _panReversalThreshold = 3.0;
-  Timer? _edgePanTimer;
+  Ticker? _edgePanTicker;
+  Duration _lastEdgePanElapsed = Duration.zero;
   Offset _lastRequestedCenter = Offset.zero;
   Size _lastViewportSize = Size.zero;
   double _panPeakExcursion = 0;
@@ -261,8 +263,8 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
   String _tr(String key) => widget.translateLabel?.call(key) ?? key;
 
   void _stopEdgePan() {
-    _edgePanTimer?.cancel();
-    _edgePanTimer = null;
+    _edgePanTicker?.stop();
+    _lastEdgePanElapsed = Duration.zero;
   }
 
   void _resetEdgePan() {
@@ -272,7 +274,19 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
     _panBrakeLow = 0;
   }
 
-  void _advanceEdgePan() {
+  void _onEdgePanTick(Duration elapsed) {
+    final dtSec = _lastEdgePanElapsed == Duration.zero
+        ? (1.0 / 60.0)
+        : ((elapsed - _lastEdgePanElapsed).inMicroseconds /
+                Duration.microsecondsPerSecond)
+            .clamp(0.0, _maxEdgePanStepSec)
+            .toDouble();
+    _lastEdgePanElapsed = elapsed;
+    if (dtSec <= 0) return;
+    _advanceEdgePan(dtSec);
+  }
+
+  void _advanceEdgePan(double dtSec) {
     if (!mounted ||
         widget.displayLocked ||
         widget.onPanCanvas == null ||
@@ -282,7 +296,7 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
       return;
     }
     final layout = AwesunControlGeometry.layoutFor(
-      _mouseAnchor,
+      _mouseAnchor.value,
       _lastViewportSize,
     );
     final velocity = computeAwesunEdgePanVelocity(
@@ -296,7 +310,7 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
     }
     widget.onPanCanvas!(
       layout.pointer,
-      velocity * _edgePanIntervalSec,
+      velocity * dtSec,
     );
   }
 
@@ -337,12 +351,10 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
       _panBraked = false;
       _panPeakExcursion = excursion;
     }
-    if (_edgePanTimer == null) {
-      _edgePanTimer = Timer.periodic(
-        const Duration(milliseconds: 33),
-        (_) => _advanceEdgePan(),
-      );
-      _advanceEdgePan();
+    _edgePanTicker ??= createTicker(_onEdgePanTick);
+    if (!_edgePanTicker!.isActive) {
+      _lastEdgePanElapsed = Duration.zero;
+      _edgePanTicker!.start();
     }
   }
 
@@ -376,6 +388,8 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
   @override
   void dispose() {
     _resetEdgePan();
+    _edgePanTicker?.dispose();
+    _mouseAnchor.dispose();
     if (_leftDragging) {
       widget.onLeftDragEnd();
     }
@@ -440,7 +454,7 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
         if (steps != 0) {
           _wheelRemainder -= steps * _scrollStepRadians;
           final layout = AwesunControlGeometry.layoutFor(
-            _mouseAnchor,
+            _mouseAnchor.value,
             viewportSize,
           );
           widget.onScroll(-steps, layout.pointer);
@@ -457,7 +471,7 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
         _moved) {
       final requested = _anchorAtGestureStart + (localInWidget - _gestureStart);
       final next = AwesunControlGeometry.layoutFor(requested, viewportSize);
-      setState(() => _mouseAnchor = next.center);
+      _mouseAnchor.value = next.center;
       widget.onMovePointer(next.pointer);
       _updateEdgePan(requested, next, viewportSize);
     }
@@ -467,7 +481,8 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
     _resetEdgePan();
     final region = _pressedRegion;
     if (region == null) return;
-    final layout = AwesunControlGeometry.layoutFor(_mouseAnchor, viewportSize);
+    final layout =
+        AwesunControlGeometry.layoutFor(_mouseAnchor.value, viewportSize);
 
     if (_leftDragging) {
       _leftDragging = false;
@@ -516,7 +531,6 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
     return LayoutBuilder(builder: (context, constraints) {
       final size = Size(constraints.maxWidth, constraints.maxHeight);
       final padding = MediaQuery.paddingOf(context);
-      final layout = AwesunControlGeometry.layoutFor(_mouseAnchor, size);
       final showMouse = widget.canInput &&
           _mouseVisible &&
           !_functionsOpen &&
@@ -525,42 +539,59 @@ class _AwesunFlutterOverlayState extends State<AwesunFlutterOverlay> {
       return Stack(
         fit: StackFit.expand,
         children: [
-          if (showMouse && !_mouseCollapsed) ...[
-            // Offset pointer cursor (top-left of thumb so finger never blocks target).
-            Positioned(
-              left: layout.pointer.dx,
-              top: layout.pointer.dy,
-              child: const IgnorePointer(
-                child: SizedBox(
-                  width: 16,
-                  height: 22,
-                  child: CustomPaint(painter: _AwesunPointerPainter()),
-                ),
-              ),
+          if (showMouse && !_mouseCollapsed)
+            ValueListenableBuilder<Offset?>(
+              valueListenable: _mouseAnchor,
+              builder: (context, anchor, _) {
+                final layout = AwesunControlGeometry.layoutFor(anchor, size);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Offset pointer cursor (top-left of thumb so finger never blocks target).
+                    Positioned(
+                      left: layout.pointer.dx,
+                      top: layout.pointer.dy,
+                      child: const IgnorePointer(
+                        child: RepaintBoundary(
+                          child: SizedBox(
+                            width: 16,
+                            height: 22,
+                            child: CustomPaint(painter: _AwesunPointerPainter()),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // 188x188 Awesun radial virtual mouse cluster.
+                    Positioned(
+                      left: layout.center.dx -
+                          AwesunControlGeometry.mouseSize / 2,
+                      top: layout.center.dy -
+                          AwesunControlGeometry.mouseSize / 2,
+                      width: AwesunControlGeometry.mouseSize,
+                      height: AwesunControlGeometry.mouseSize,
+                      child: RepaintBoundary(
+                        child: _AwesunHitTarget(
+                          wheelOpen: _wheelOpen,
+                          onDown: (pos) =>
+                              _handleMousePanDown(pos, layout, size),
+                          onMove: (pos, delta) =>
+                              _handleMousePanUpdate(pos, delta, size),
+                          onUp: () => _handleMousePanEnd(size),
+                          child: CustomPaint(
+                            painter: _AwesunMousePainter(
+                              wheelOpen: _wheelOpen,
+                              wheelAngle: _wheelAngle,
+                              pressed: _pressedRegion,
+                              dragging: _leftDragging,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
-            // 188x188 Awesun radial virtual mouse cluster.
-            Positioned(
-              left: layout.center.dx - AwesunControlGeometry.mouseSize / 2,
-              top: layout.center.dy - AwesunControlGeometry.mouseSize / 2,
-              width: AwesunControlGeometry.mouseSize,
-              height: AwesunControlGeometry.mouseSize,
-              child: _AwesunHitTarget(
-                wheelOpen: _wheelOpen,
-                onDown: (pos) => _handleMousePanDown(pos, layout, size),
-                onMove: (pos, delta) =>
-                    _handleMousePanUpdate(pos, delta, size),
-                onUp: () => _handleMousePanEnd(size),
-                child: CustomPaint(
-                  painter: _AwesunMousePainter(
-                    wheelOpen: _wheelOpen,
-                    wheelAngle: _wheelAngle,
-                    pressed: _pressedRegion,
-                    dragging: _leftDragging,
-                  ),
-                ),
-              ),
-            ),
-          ],
 
           if (showMouse && _mouseCollapsed)
             _buildDockOrb(
