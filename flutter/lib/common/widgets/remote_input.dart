@@ -448,6 +448,7 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onHoldDragEnd(DragEndDetails d) async {
+    ffi.cursorModel.resetMobilePointerMotion();
     if (isNotTouchBasedDevice()) {
       return;
     }

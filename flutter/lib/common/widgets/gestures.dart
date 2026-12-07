@@ -308,6 +308,7 @@ class HoldTapMoveGestureRecognizer extends GestureRecognizer {
           }
           if (onHoldDragUpdate != null) {
             onHoldDragUpdate!(DragUpdateDetails(
+                sourceTimeStamp: event.timeStamp,
                 globalPosition: event.position,
                 localPosition: event.localPosition,
                 delta: event.delta));
