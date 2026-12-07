@@ -128,10 +128,15 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
         child: Scaffold(
           appBar: AppBar(
             centerTitle: true,
-            leadingWidth: 76,
+            leadingWidth: 96,
             leading: TextButton(
+                style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12)),
                 onPressed: _saving ? null : () => Navigator.of(context).pop(),
-                child: Text(translate('Cancel'))),
+                child: Text(translate('Cancel'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis)),
             title: Text(translate(_showImportedRelays ? 'ID/Relay Server' : 'ID Server'),
                 style: const TextStyle(fontSize: 15)),
             actions: [
