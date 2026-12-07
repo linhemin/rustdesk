@@ -917,7 +917,13 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         let time = now - start;
         let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
-        let capture_timeout = if fixed_pacing { Duration::ZERO } else { spf };
+        let capture_timeout = if fixed_pacing {
+            Duration::ZERO
+        } else if pending_hardware.has_pending() {
+            spf.min(Duration::from_millis(4))
+        } else {
+            spf
+        };
         #[cfg(all(windows, feature = "windows-video-diagnostics"))]
         let (capturing_gdi, capture_started) = (c.is_gdi(), Instant::now());
         let captured = c.frame(capture_timeout);

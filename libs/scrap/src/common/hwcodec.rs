@@ -460,7 +460,7 @@ impl HwRamDecoderImage<'_> {
                     let i420_offset_y = unsafe { i420.as_ptr().add(0) as _ };
                     let i420_offset_u = unsafe { i420.as_ptr().add(offset_i420[0] as _) as _ };
                     let i420_offset_v = unsafe { i420.as_ptr().add(offset_i420[1] as _) as _ };
-                    call_yuv!(NV12ToI420(
+                    call_yuv!(convert_nv12_to_i420(
                         frame.data[0].as_ptr(),
                         frame.linesize[0],
                         frame.data[1].as_ptr(),
