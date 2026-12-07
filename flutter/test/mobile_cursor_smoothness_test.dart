@@ -73,6 +73,30 @@ void main() {
     expect(sent, [(10, 20), (19, 30)]);
   });
 
+  test('PointerMoveCoalescer barrier preserves press ordering before drag move',
+      () async {
+    final events = <String>[];
+    final gate = Completer<void>();
+    var first = true;
+    final coalescer = PointerMoveCoalescer((x, y) async {
+      events.add('move:$x,$y');
+      if (first) {
+        first = false;
+        await gate.future;
+      }
+    });
+
+    final fMoveOrigin = coalescer.send(100, 200);
+    final fDown = coalescer.enqueueBarrier(() async => events.add('down'));
+    final fMoveDrag = coalescer.send(140, 230);
+
+    gate.complete();
+    await Future.wait([fMoveOrigin, fDown, fMoveDrag]);
+    await coalescer.flush();
+
+    expect(events, ['move:100,200', 'down', 'move:140,230']);
+  });
+
   testWidgets('AwesunFlutterOverlay drags pointer and VSync edge-pans smoothly',
       (tester) async {
     final moves = <Offset>[];

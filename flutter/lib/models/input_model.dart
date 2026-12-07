@@ -1428,19 +1428,27 @@ class InputModel {
   /// Send scroll event with scroll distance [y].
   Future<void> scroll(int y) async {
     if (isViewCamera) return;
-    if (isMobile) await _moveCoalescer.flush();
-    await bind.sessionSendMouse(
+    Future<void> sendScroll() => bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json
             .encode(modify({'id': id, 'type': 'wheel', 'y': y.toString()})));
+    if (isMobile) {
+      await _moveCoalescer.enqueueBarrier(sendScroll);
+      return;
+    }
+    await sendScroll();
   }
 
   Future<void> scrollTouchWheel(int x, int y) async {
     if (!keyboardPerm || isViewOnly || isViewCamera) return;
-    if (isMobile) await _moveCoalescer.flush();
-    await bind.sessionSendMouse(
+    Future<void> sendWheel() => bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json.encode(modify({'type': 'wheel', 'x': '$x', 'y': '$y'})));
+    if (isMobile) {
+      await _moveCoalescer.enqueueBarrier(sendWheel);
+      return;
+    }
+    await sendWheel();
   }
 
   /// Reset key modifiers to false, including [shift], [ctrl], [alt] and [command].
@@ -1462,10 +1470,14 @@ class InputModel {
   /// Used for side button releases that must go through even if permissions
   /// changed after the matching down was sent.
   Future<void> _sendMouseUnchecked(String type, MouseButtons button) async {
-    if (isMobile) await _moveCoalescer.flush();
-    await bind.sessionSendMouse(
+    Future<void> sendButton() => bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json.encode(modify({'type': type, 'buttons': button.value})));
+    if (isMobile) {
+      await _moveCoalescer.enqueueBarrier(sendButton);
+      return;
+    }
+    await sendButton();
   }
 
   /// Send mouse press event.

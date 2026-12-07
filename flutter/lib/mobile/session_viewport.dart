@@ -345,6 +345,7 @@ class PointerMoveCoalescer {
   int? _pendingY;
   int? _lastSentX;
   int? _lastSentY;
+  final List<_CoalescedBarrier> _barriers = <_CoalescedBarrier>[];
   Future<void>? _activeFuture;
 
   void reset() {
@@ -361,6 +362,7 @@ class PointerMoveCoalescer {
     if (!force &&
         !_inFlight &&
         _pendingX == null &&
+        _barriers.isEmpty &&
         _lastSentX == rx &&
         _lastSentY == ry) {
       return Future.value();
@@ -374,10 +376,41 @@ class PointerMoveCoalescer {
     return _drain();
   }
 
+  /// Runs [action] after any moves queued before this call complete, while
+  /// ensuring moves queued after this call execute after [action].
+  Future<void> enqueueBarrier(Future<void> Function() action) {
+    if (!_inFlight && _pendingX == null && _barriers.isEmpty) {
+      return action();
+    }
+    final barrier = _CoalescedBarrier(
+      beforeX: _pendingX,
+      beforeY: _pendingY,
+      beforeForce: _pendingForce,
+      action: action,
+    );
+    _pendingX = null;
+    _pendingY = null;
+    _pendingForce = false;
+    _barriers.add(barrier);
+    if (!_inFlight) {
+      _drain();
+    }
+    return barrier.completer.future;
+  }
+
   Future<void> flush() async {
     while (_activeFuture != null) {
       await _activeFuture;
     }
+  }
+
+  Future<void> _dispatchMove(int x, int y, bool force) async {
+    if (!force && _lastSentX == x && _lastSentY == y) {
+      return;
+    }
+    _lastSentX = x;
+    _lastSentY = y;
+    await _dispatch(x, y);
   }
 
   Future<void> _drain() async {
@@ -385,19 +418,28 @@ class PointerMoveCoalescer {
     final completer = Completer<void>();
     _activeFuture = completer.future;
     try {
-      while (_pendingX != null && _pendingY != null) {
+      while (_barriers.isNotEmpty || (_pendingX != null && _pendingY != null)) {
+        if (_barriers.isNotEmpty) {
+          final barrier = _barriers.removeAt(0);
+          if (barrier.beforeX != null && barrier.beforeY != null) {
+            await _dispatchMove(
+                barrier.beforeX!, barrier.beforeY!, barrier.beforeForce);
+          }
+          try {
+            await barrier.action();
+            barrier.completer.complete();
+          } catch (error, stackTrace) {
+            barrier.completer.completeError(error, stackTrace);
+          }
+          continue;
+        }
         final x = _pendingX!;
         final y = _pendingY!;
         final force = _pendingForce;
         _pendingX = null;
         _pendingY = null;
         _pendingForce = false;
-        if (!force && _lastSentX == x && _lastSentY == y) {
-          continue;
-        }
-        _lastSentX = x;
-        _lastSentY = y;
-        await _dispatch(x, y);
+        await _dispatchMove(x, y, force);
       }
     } finally {
       _inFlight = false;
@@ -405,4 +447,19 @@ class PointerMoveCoalescer {
       completer.complete();
     }
   }
+}
+
+class _CoalescedBarrier {
+  _CoalescedBarrier({
+    required this.beforeX,
+    required this.beforeY,
+    required this.beforeForce,
+    required this.action,
+  });
+
+  final int? beforeX;
+  final int? beforeY;
+  final bool beforeForce;
+  final Future<void> Function() action;
+  final Completer<void> completer = Completer<void>();
 }
