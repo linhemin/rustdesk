@@ -3,10 +3,13 @@ import 'package:flutter_hbb/common/widgets/peer_tab_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('HorizontalScrollFade only masks overflowing horizontal strips',
+  testWidgets(
+      'HorizontalScrollFade preserves child focus when overflow state changes',
       (tester) async {
     final controller = ScrollController();
+    final focusNode = FocusNode();
     addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
 
     Widget buildHost(double width) {
       return MaterialApp(
@@ -18,10 +21,17 @@ void main() {
               child: ListView(
                 controller: controller,
                 scrollDirection: Axis.horizontal,
-                children: const [
-                  SizedBox(width: 120, child: Text('My devices')),
-                  SizedBox(width: 120, child: Text('Recent sessions')),
-                  SizedBox(width: 120, child: Text('Accessible devices')),
+                children: [
+                  SizedBox(
+                    width: 120,
+                    child: InkWell(
+                      focusNode: focusNode,
+                      onTap: () {},
+                      child: const Text('My devices'),
+                    ),
+                  ),
+                  const SizedBox(width: 120, child: Text('Recent sessions')),
+                  const SizedBox(width: 120, child: Text('Accessible devices')),
                 ],
               ),
             ),
@@ -32,14 +42,16 @@ void main() {
 
     await tester.pumpWidget(buildHost(400));
     await tester.pump();
-    expect(find.byType(ShaderMask), findsNothing);
+    focusNode.requestFocus();
+    await tester.pump();
+    expect(focusNode.hasFocus, isTrue);
 
     await tester.pumpWidget(buildHost(240));
     await tester.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(focusNode.hasFocus, isTrue);
 
     controller.jumpTo(controller.position.maxScrollExtent);
     await tester.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(focusNode.hasFocus, isTrue);
   });
 }

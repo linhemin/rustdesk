@@ -1413,10 +1413,14 @@ class _HorizontalScrollFadeState extends State<HorizontalScrollFade> {
         child: widget.child,
       ),
     );
-    if (!_fadeStart && !_fadeEnd) return child;
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (bounds) {
+        if (!_fadeStart && !_fadeEnd) {
+          return const LinearGradient(
+            colors: [Colors.black, Colors.black],
+          ).createShader(bounds);
+        }
         final stop = bounds.width <= 0
             ? 0.0
             : (widget.fadeWidth / bounds.width).clamp(0.0, 0.25);
