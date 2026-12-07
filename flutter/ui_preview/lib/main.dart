@@ -187,42 +187,78 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                                 })))),
                     icon: const Icon(Icons.north_east_rounded),
                     label: const Text('Connect'))),
-          BottomNavigationBar(
-              currentIndex: selected == 2 ? 1 : 0,
-              onTap: (i) => setState(() => selected = i == 1 ? 2 : 0),
-              items: const [
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.devices_outlined), label: 'Connection'),
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.tune_rounded), label: 'Settings')
-              ]),
+          Container(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: Theme.of(context).dividerColor),
+              ),
+            ),
+            child: BottomNavigationBar(
+                currentIndex: selected == 2 ? 1 : 0,
+                onTap: (i) => setState(() => selected = i == 1 ? 2 : 0),
+                items: const [
+                  BottomNavigationBarItem(
+                      icon: Icon(Icons.devices_outlined), label: 'Connection'),
+                  BottomNavigationBarItem(
+                      icon: Icon(Icons.tune_rounded), label: 'Settings')
+                ]),
+          ),
         ]);
       });
 
-  Widget identity() => WorkspacePanel(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const WorkspaceIcon(icon: Icons.laptop_mac_outlined, size: 36),
-          const SizedBox(height: 16),
-          Text('Your desktop', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 6),
-          muted('Share your ID to get support.', size: 12),
-          const SizedBox(height: 22),
-          muted('YOUR ID', size: 10),
-          const SizedBox(height: 7),
-          const SelectableText('701 286 493',
-              style: TextStyle(
-                  fontSize: 21,
-                  letterSpacing: .5,
-                  fontWeight: FontWeight.w600)),
-          const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Divider(height: 1)),
-          muted('ONE-TIME PASSWORD', size: 10),
-          const SizedBox(height: 7),
-          const Text('• • • • • •',
-              style: TextStyle(fontSize: 20, letterSpacing: 2)),
-        ]),
+  Widget identity() => Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: WorkspacePanel(
+            padding: const EdgeInsets.all(20),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const WorkspaceIcon(icon: Icons.laptop_mac_outlined, size: 40),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Your desktop',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 2),
+                      muted('Share your ID to get support.', size: 12),
+                    ],
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 22),
+              muted('YOUR ID', size: 11),
+              const SizedBox(height: 6),
+              Row(children: [
+                const Expanded(
+                  child: SelectableText('701 286 493',
+                      style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 22,
+                          letterSpacing: .6,
+                          fontWeight: FontWeight.w600)),
+                ),
+                IconButton(
+                  tooltip: 'Copy ID',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.copy_rounded,
+                      size: 18, color: Theme.of(context).hintColor),
+                  onPressed: () => previewAction('Copy ID'),
+                ),
+              ]),
+              const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Divider(height: 1)),
+              muted('ONE-TIME PASSWORD', size: 11),
+              const SizedBox(height: 6),
+              const Text('• • • • • •',
+                  style: TextStyle(fontSize: 20, letterSpacing: 2)),
+            ]),
+          ),
+        ),
       );
 
   Widget composer() =>
@@ -318,10 +354,14 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                 valueListenable: remoteId,
                 builder: (_, value, __) => TextFormField(
                     controller: remoteId,
+                    style: const TextStyle(fontSize: 14, height: 1.25),
                     decoration: InputDecoration(
+                        isDense: true,
                         hintText: 'Enter remote ID',
                         border: const OutlineInputBorder(),
-                        prefixIcon: const Icon(Icons.tag_rounded),
+                        prefixIcon: const Icon(Icons.tag_rounded, size: 18),
+                        prefixIconConstraints:
+                            const BoxConstraints(minWidth: 40, minHeight: 44),
                         suffixIcon: value.text.isEmpty
                             ? null
                             : IconButton(
@@ -329,8 +369,10 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                                 icon: const Icon(Icons.close_rounded, size: 16),
                                 onPressed: () => remoteId.clear(),
                               ),
-                        contentPadding:
-                            const EdgeInsets.symmetric(vertical: 14)),
+                        suffixIconConstraints:
+                            const BoxConstraints(minWidth: 36, minHeight: 44),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 13)),
                     validator: (value) => value == null || value.trim().isEmpty
                         ? 'Enter a remote ID'
                         : null,
@@ -386,7 +428,13 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                   Container(
                     width: 1,
                     height: 44,
-                    color: theme.colorScheme.onPrimary.withOpacity(0.24),
+                    color: theme.colorScheme.primary,
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: 1,
+                      height: 20,
+                      color: theme.colorScheme.onPrimary.withOpacity(0.28),
+                    ),
                   ),
                   menuTrigger,
                 ],
@@ -499,50 +547,64 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
         ]),
       ]);
 
-  Widget settings() =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const WorkspaceHeading(
-            title: 'Settings',
-            trailing: WorkspaceIcon(icon: Icons.tune_rounded)),
-        const SizedBox(height: 32),
-        Text('Preferences', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 16),
-        WorkspacePanel(
-            padding: EdgeInsets.zero,
-            child: Column(children: [
-              SwitchListTile.adaptive(
-                title: const Text('Notifications'),
-                subtitle: const Text('Keep up with incoming requests'),
-                value: notifications,
-                activeColor: WorkspaceStyle.accent,
-                onChanged: (value) => setState(() => notifications = value),
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              SwitchListTile.adaptive(
-                title: const Text('Clipboard sharing'),
-                subtitle: const Text('Copy and paste between devices'),
-                value: clipboard,
-                activeColor: WorkspaceStyle.accent,
-                onChanged: (value) => setState(() => clipboard = value),
-              ),
-            ])),
-        const SizedBox(height: 24),
-        WorkspacePanel(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const WorkspaceIcon(icon: Icons.science_outlined),
-          const SizedBox(width: 16),
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text('UI preview',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                muted(
-                    'These switches demonstrate UI states only. RustDesk preferences and remote sessions are unchanged.'),
-              ])),
-        ])),
-      ]);
+  Widget settings() => Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const WorkspaceHeading(title: 'Settings'),
+            const SizedBox(height: 20),
+            Text('Preferences', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            WorkspacePanel(
+                padding: EdgeInsets.zero,
+                child: Column(children: [
+                  SwitchListTile.adaptive(
+                    secondary: const WorkspaceIconTile(
+                      icon: Icons.notifications_none_rounded,
+                      color: WorkspaceStyle.red,
+                    ),
+                    title: const Text('Notifications'),
+                    subtitle: const Text('Keep up with incoming requests'),
+                    value: notifications,
+                    activeColor: WorkspaceStyle.accent,
+                    onChanged: (value) => setState(() => notifications = value),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  SwitchListTile.adaptive(
+                    secondary: const WorkspaceIconTile(
+                      icon: Icons.content_paste_rounded,
+                      color: WorkspaceStyle.indigo,
+                    ),
+                    title: const Text('Clipboard sharing'),
+                    subtitle: const Text('Copy and paste between devices'),
+                    value: clipboard,
+                    activeColor: WorkspaceStyle.accent,
+                    onChanged: (value) => setState(() => clipboard = value),
+                  ),
+                ])),
+            const SizedBox(height: 20),
+            WorkspacePanel(
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                  const WorkspaceIcon(icon: Icons.science_outlined, size: 40),
+                  const SizedBox(width: 14),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        Text('UI preview',
+                            style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 4),
+                        muted(
+                            'These switches demonstrate UI states only. RustDesk preferences and remote sessions are unchanged.'),
+                      ])),
+                ])),
+          ]),
+        ),
+      );
 
   Widget muted(String text, {double size = 13}) => Text(text,
       style: TextStyle(

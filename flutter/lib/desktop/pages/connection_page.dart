@@ -852,6 +852,8 @@ class _ConnectionPageState extends State<ConnectionPage>
                 height: 44,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     shape: const RoundedRectangleBorder(
                       borderRadius: BorderRadiusDirectional.horizontal(
