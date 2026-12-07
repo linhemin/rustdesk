@@ -98,7 +98,7 @@ impl CapturerGDI {
                 self.screen_dc,
                 0,
                 0,
-                SRCCOPY | CAPTUREBLT, // CAPTUREBLT enable layered window but also make cursor blinking
+                bitblt_rop(dwm_composition_enabled()),
             );
             if res == 0 {
                 return Err("Failed to copy screen to Windows buffer".into());
@@ -174,5 +174,81 @@ impl Drop for CapturerGDI {
             DeleteDC(self.dc);
             DeleteObject(self.bmp as _);
         }
+    }
+}
+
+// When DWM composition is enabled (always on Windows 8+), layered windows are already
+// composited into the screen DC and passing CAPTUREBLT makes GDI hide and re-show the
+// hardware cursor on every BitBlt, causing visible cursor flickering on the host.
+#[inline]
+fn bitblt_rop(dwm_enabled: bool) -> u32 {
+    if dwm_enabled {
+        SRCCOPY
+    } else {
+        SRCCOPY | CAPTUREBLT
+    }
+}
+
+fn dwm_composition_enabled() -> bool {
+    use std::{ptr, sync::OnceLock};
+    use winapi::{
+        shared::{
+            minwindef::{BOOL, DWORD, FALSE},
+            winerror::S_OK,
+        },
+        um::{
+            libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryExA},
+            winnt::HRESULT,
+        },
+    };
+
+    type DwmIsCompositionEnabledFn = unsafe extern "system" fn(*mut BOOL) -> HRESULT;
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: DWORD = 0x0000_0800;
+
+    static DWM_IS_COMPOSITION_ENABLED: OnceLock<Option<DwmIsCompositionEnabledFn>> =
+        OnceLock::new();
+
+    let func = *DWM_IS_COMPOSITION_ENABLED.get_or_init(|| unsafe {
+        let module = LoadLibraryExA(
+            b"dwmapi.dll\0".as_ptr() as _,
+            ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
+        if module.is_null() {
+            return None;
+        }
+        let proc = GetProcAddress(module, b"DwmIsCompositionEnabled\0".as_ptr() as _);
+        if proc.is_null() {
+            FreeLibrary(module);
+            return None;
+        }
+        Some(std::mem::transmute::<_, DwmIsCompositionEnabledFn>(proc))
+    });
+
+    let Some(func) = func else {
+        return false;
+    };
+    let mut enabled: BOOL = FALSE;
+    unsafe { func(&mut enabled) == S_OK && enabled != FALSE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bitblt_rop_omits_captureblt_when_dwm_composition_is_enabled() {
+        assert_eq!(bitblt_rop(true), SRCCOPY);
+        assert_eq!(bitblt_rop(true) & CAPTUREBLT, 0);
+    }
+
+    #[test]
+    fn bitblt_rop_keeps_captureblt_when_dwm_composition_is_disabled() {
+        assert_eq!(bitblt_rop(false), SRCCOPY | CAPTUREBLT);
+    }
+
+    #[test]
+    fn dwm_composition_enabled_is_true_on_modern_windows() {
+        assert!(dwm_composition_enabled());
     }
 }
