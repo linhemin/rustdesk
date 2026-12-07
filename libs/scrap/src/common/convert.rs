@@ -109,6 +109,24 @@ impl RgbSource {
     }
 }
 
+fn conversion_pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let threads = crate::codec::realtime_codec_thread_num(4);
+        if threads < 2 {
+            return None;
+        }
+        match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+            Ok(pool) => Some(pool),
+            Err(err) => {
+                log::warn!("Could not start video conversion workers: {err}");
+                None
+            }
+        }
+    })
+    .as_ref()
+}
+
 pub(super) unsafe fn convert_yuv_to_rgb(
     convert: YuvToRgb,
     planes: [*const u8; 3],
@@ -118,7 +136,6 @@ pub(super) unsafe fn convert_yuv_to_rgb(
     width: i32,
     height: i32,
 ) -> i32 {
-    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
     static ACTIVE: Mutex<()> = Mutex::new(());
     let source = RgbSource {
         convert,
@@ -140,23 +157,244 @@ pub(super) unsafe fn convert_yuv_to_rgb(
     if can_split {
         // Concurrent sessions can convert on their own decoder thread while the pool is in use.
         if let Ok(_active) = ACTIVE.try_lock() {
-            let pool = POOL.get_or_init(|| {
-                let threads = crate::codec::realtime_codec_thread_num(4);
-                if threads < 2 {
-                    return None;
-                }
-                match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
-                    Ok(pool) => Some(pool),
-                    Err(err) => {
-                        log::warn!("Could not start video conversion workers: {err}");
-                        None
-                    }
-                }
-            });
-            return source.convert(dst, height, pool.as_ref());
+            return source.convert(dst, height, conversion_pool());
         }
     }
     source.rows(dst, 0, height)
+}
+
+#[cfg(any(feature = "hwcodec", test))]
+struct Nv12ToI420Job {
+    src_y: *const u8,
+    src_stride_y: i32,
+    src_uv: *const u8,
+    src_stride_uv: i32,
+    dst_y: *mut u8,
+    dst_stride_y: i32,
+    dst_u: *mut u8,
+    dst_stride_u: i32,
+    dst_v: *mut u8,
+    dst_stride_v: i32,
+    width: i32,
+}
+
+// Each stripe writes disjoint even-aligned row ranges and joins before returning.
+#[cfg(any(feature = "hwcodec", test))]
+unsafe impl Sync for Nv12ToI420Job {}
+
+#[cfg(any(feature = "hwcodec", test))]
+impl Nv12ToI420Job {
+    unsafe fn rows(&self, first: usize, count: i32) -> i32 {
+        let chroma_row = first / 2;
+        NV12ToI420(
+            self.src_y.offset(first as isize * self.src_stride_y as isize),
+            self.src_stride_y,
+            self.src_uv
+                .offset(chroma_row as isize * self.src_stride_uv as isize),
+            self.src_stride_uv,
+            self.dst_y.offset(first as isize * self.dst_stride_y as isize),
+            self.dst_stride_y,
+            self.dst_u
+                .offset(chroma_row as isize * self.dst_stride_u as isize),
+            self.dst_stride_u,
+            self.dst_v
+                .offset(chroma_row as isize * self.dst_stride_v as isize),
+            self.dst_stride_v,
+            self.width,
+            count,
+        )
+    }
+
+    unsafe fn convert(&self, height: i32, pool: Option<&rayon::ThreadPool>) -> i32 {
+        let Some(pool) = pool else {
+            return self.rows(0, height);
+        };
+        let height = height as usize;
+        let rows = height.div_ceil(pool.current_num_threads()).next_multiple_of(2);
+        let stripes = height.div_ceil(rows);
+        pool.install(|| {
+            (0..stripes)
+                .into_par_iter()
+                .map(|index| {
+                    let first = index * rows;
+                    let count = (height - first).min(rows) as i32;
+                    self.rows(first, count)
+                })
+                .find_any(|result| *result != 0)
+                .unwrap_or(0)
+        })
+    }
+}
+
+#[cfg(any(feature = "hwcodec", test))]
+pub(super) unsafe fn convert_nv12_to_i420(
+    src_y: *const u8,
+    src_stride_y: i32,
+    src_uv: *const u8,
+    src_stride_uv: i32,
+    dst_y: *mut u8,
+    dst_stride_y: i32,
+    dst_u: *mut u8,
+    dst_stride_u: i32,
+    dst_v: *mut u8,
+    dst_stride_v: i32,
+    width: i32,
+    height: i32,
+) -> i32 {
+    static ACTIVE: Mutex<()> = Mutex::new(());
+    let job = Nv12ToI420Job {
+        src_y,
+        src_stride_y,
+        src_uv,
+        src_stride_uv,
+        dst_y,
+        dst_stride_y,
+        dst_u,
+        dst_stride_u,
+        dst_v,
+        dst_stride_v,
+        width,
+    };
+    let can_split = width > 0
+        && height >= 4
+        && i64::from(width) * i64::from(height) >= 1920 * 1080
+        && src_stride_y > 0
+        && src_stride_uv > 0
+        && dst_stride_y > 0
+        && dst_stride_u > 0
+        && dst_stride_v > 0;
+    if can_split {
+        if let Ok(_active) = ACTIVE.try_lock() {
+            return job.convert(height, conversion_pool());
+        }
+    }
+    job.rows(0, height)
+}
+
+#[cfg(not(target_os = "ios"))]
+type RgbToPlanar = unsafe extern "C" fn(
+    *const u8,
+    i32,
+    *mut u8,
+    i32,
+    *mut u8,
+    i32,
+    *mut u8,
+    i32,
+    i32,
+    i32,
+) -> i32;
+
+#[cfg(not(target_os = "ios"))]
+type RgbToNv12 =
+    unsafe extern "C" fn(*const u8, i32, *mut u8, i32, *mut u8, i32, i32, i32) -> i32;
+
+#[cfg(not(target_os = "ios"))]
+#[derive(Clone, Copy)]
+enum RgbToYuv {
+    Planar(RgbToPlanar),
+    Nv12(RgbToNv12),
+}
+
+#[cfg(not(target_os = "ios"))]
+struct YuvDest {
+    convert: RgbToYuv,
+    src: *const u8,
+    src_stride: i32,
+    planes: [*mut u8; 3],
+    stride: [i32; 3],
+    width: i32,
+}
+
+// Each stripe writes disjoint even-aligned row ranges and joins before returning.
+#[cfg(not(target_os = "ios"))]
+unsafe impl Sync for YuvDest {}
+
+#[cfg(not(target_os = "ios"))]
+impl YuvDest {
+    unsafe fn rows(&self, first: usize, count: i32) -> i32 {
+        let src = self.src.offset(first as isize * self.src_stride as isize);
+        let y = self.planes[0].offset(first as isize * self.stride[0] as isize);
+        let chroma_row = first / 2;
+        match self.convert {
+            RgbToYuv::Planar(convert) => convert(
+                src,
+                self.src_stride,
+                y,
+                self.stride[0],
+                self.planes[1].offset(chroma_row as isize * self.stride[1] as isize),
+                self.stride[1],
+                self.planes[2].offset(chroma_row as isize * self.stride[2] as isize),
+                self.stride[2],
+                self.width,
+                count,
+            ),
+            RgbToYuv::Nv12(convert) => convert(
+                src,
+                self.src_stride,
+                y,
+                self.stride[0],
+                self.planes[1].offset(chroma_row as isize * self.stride[1] as isize),
+                self.stride[1],
+                self.width,
+                count,
+            ),
+        }
+    }
+
+    unsafe fn convert(&self, height: i32, pool: Option<&rayon::ThreadPool>) -> i32 {
+        let Some(pool) = pool else {
+            return self.rows(0, height);
+        };
+        let height = height as usize;
+        let rows = height.div_ceil(pool.current_num_threads()).next_multiple_of(2);
+        let stripes = height.div_ceil(rows);
+        pool.install(|| {
+            (0..stripes)
+                .into_par_iter()
+                .map(|index| {
+                    let first = index * rows;
+                    let count = (height - first).min(rows) as i32;
+                    self.rows(first, count)
+                })
+                .find_any(|result| *result != 0)
+                .unwrap_or(0)
+        })
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+unsafe fn convert_rgb_to_yuv(
+    convert: RgbToYuv,
+    src: *const u8,
+    src_stride: i32,
+    planes: [*mut u8; 3],
+    stride: [i32; 3],
+    width: i32,
+    height: i32,
+) -> i32 {
+    static ACTIVE: Mutex<()> = Mutex::new(());
+    let dest = YuvDest {
+        convert,
+        src,
+        src_stride,
+        planes,
+        stride,
+        width,
+    };
+    let can_split = width > 0
+        && height >= 4
+        && i64::from(width) * i64::from(height) >= 1920 * 1080
+        && src_stride > 0
+        && stride[0] > 0
+        && stride[1] > 0
+        && (matches!(convert, RgbToYuv::Nv12(_)) || stride[2] > 0);
+    if can_split {
+        if let Ok(_active) = ACTIVE.try_lock() {
+            return dest.convert(height, conversion_pool());
+        }
+    }
+    dest.rows(0, height)
 }
 
 #[cfg(test)]
@@ -198,6 +436,110 @@ mod tests {
             }
             assert!(parallel == serial);
         }
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    #[test]
+    fn parallel_rgb_to_yuv_preserves_chroma_and_padded_strides() {
+        let (width, height, src_stride, y_stride, uv_stride) = (1921, 1081, 7744, 1984, 1984);
+        let chroma_h = (height + 1) / 2;
+        let src = (0..(src_stride * height) as usize)
+            .map(|i| ((i * 31 + 17) % 251) as u8)
+            .collect::<Vec<_>>();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap();
+        for convert in [
+            RgbToYuv::Nv12(ARGBToNV12),
+            RgbToYuv::Nv12(ABGRToNV12),
+            RgbToYuv::Planar(ARGBToI420),
+        ] {
+            let mut y_s = vec![0xAA; (y_stride * height) as usize];
+            let mut u_s = vec![0xBB; (uv_stride * chroma_h) as usize];
+            let mut v_s = vec![0xCC; (uv_stride * chroma_h) as usize];
+            let mut y_p = y_s.clone();
+            let mut u_p = u_s.clone();
+            let mut v_p = v_s.clone();
+            let serial = YuvDest {
+                convert,
+                src: src.as_ptr(),
+                src_stride,
+                planes: [y_s.as_mut_ptr(), u_s.as_mut_ptr(), v_s.as_mut_ptr()],
+                stride: [y_stride, uv_stride, uv_stride],
+                width,
+            };
+            let parallel = YuvDest {
+                convert,
+                src: src.as_ptr(),
+                src_stride,
+                planes: [y_p.as_mut_ptr(), u_p.as_mut_ptr(), v_p.as_mut_ptr()],
+                stride: [y_stride, uv_stride, uv_stride],
+                width,
+            };
+            unsafe {
+                assert_eq!(serial.convert(height, None), 0);
+                assert_eq!(parallel.convert(height, Some(&pool)), 0);
+            }
+            assert!(y_p == y_s);
+            assert!(u_p == u_s);
+            assert!(v_p == v_s);
+        }
+    }
+
+    #[test]
+    fn parallel_nv12_to_i420_preserves_chroma_and_padded_strides() {
+        let (width, height, stride, chroma_stride) = (1921, 1081, 1984, 1024);
+        let chroma_h = (height + 1) / 2;
+        let src_y = (0..(stride * height) as usize)
+            .map(|i| (16 + (i / 5) % 220) as u8)
+            .collect::<Vec<_>>();
+        let src_uv = (0..(stride * chroma_h) as usize)
+            .map(|i| (16 + (i / 3 + 40) % 220) as u8)
+            .collect::<Vec<_>>();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap();
+        let mut y_s = vec![0xAA; (stride * height) as usize];
+        let mut u_s = vec![0xBB; (chroma_stride * chroma_h) as usize];
+        let mut v_s = vec![0xCC; (chroma_stride * chroma_h) as usize];
+        let mut y_p = y_s.clone();
+        let mut u_p = u_s.clone();
+        let mut v_p = v_s.clone();
+        let serial = Nv12ToI420Job {
+            src_y: src_y.as_ptr(),
+            src_stride_y: stride,
+            src_uv: src_uv.as_ptr(),
+            src_stride_uv: stride,
+            dst_y: y_s.as_mut_ptr(),
+            dst_stride_y: stride,
+            dst_u: u_s.as_mut_ptr(),
+            dst_stride_u: chroma_stride,
+            dst_v: v_s.as_mut_ptr(),
+            dst_stride_v: chroma_stride,
+            width,
+        };
+        let parallel = Nv12ToI420Job {
+            src_y: src_y.as_ptr(),
+            src_stride_y: stride,
+            src_uv: src_uv.as_ptr(),
+            src_stride_uv: stride,
+            dst_y: y_p.as_mut_ptr(),
+            dst_stride_y: stride,
+            dst_u: u_p.as_mut_ptr(),
+            dst_stride_u: chroma_stride,
+            dst_v: v_p.as_mut_ptr(),
+            dst_stride_v: chroma_stride,
+            width,
+        };
+        unsafe {
+            assert_eq!(serial.convert(height, None), 0);
+            assert_eq!(parallel.convert(height, Some(&pool)), 0);
+        }
+        assert!(y_p == y_s);
+        assert!(u_p == u_s);
+        assert!(v_p == v_s);
     }
 }
 
@@ -263,15 +605,12 @@ pub fn convert_to_yuv(
                 crate::Pixfmt::RGB565LE => RGB565ToI420,
                 _ => bail!(unsupported),
             };
-            call_yuv!(f(
+            call_yuv!(convert_rgb_to_yuv(
+                RgbToYuv::Planar(f),
                 src.as_ptr(),
                 src_stride[0] as _,
-                dst_y,
-                dst_stride_y as _,
-                dst_u,
-                dst_stride_uv as _,
-                dst_v,
-                dst_stride_uv as _,
+                [dst_y, dst_u, dst_v],
+                [dst_stride_y as _, dst_stride_uv as _, dst_stride_uv as _],
                 src_width as _,
                 src_height as _,
             ));
@@ -311,13 +650,12 @@ pub fn convert_to_yuv(
                 crate::Pixfmt::RGB565LE => ARGBToNV12,
                 _ => bail!(unsupported),
             };
-            call_yuv!(f(
+            call_yuv!(convert_rgb_to_yuv(
+                RgbToYuv::Nv12(f),
                 input,
                 input_stride as _,
-                dst_y,
-                dst_stride_y as _,
-                dst_uv,
-                dst_stride_uv as _,
+                [dst_y, dst_uv, std::ptr::null_mut()],
+                [dst_stride_y as _, dst_stride_uv as _, 0],
                 src_width as _,
                 src_height as _,
             ));

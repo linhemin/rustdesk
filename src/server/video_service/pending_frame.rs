@@ -37,8 +37,12 @@ impl PendingHardwareFrame {
         }
     }
 
+    pub(super) fn has_pending(&self) -> bool {
+        self.capture_pts.is_some() && self.attempts < MAX_HARDWARE_DRAIN_ATTEMPTS
+    }
+
     pub(super) fn take_drain_attempt(&mut self) -> bool {
-        if self.capture_pts.is_none() || self.attempts >= MAX_HARDWARE_DRAIN_ATTEMPTS {
+        if !self.has_pending() {
             return false;
         }
         self.attempts += 1;
@@ -100,12 +104,16 @@ mod tests {
     #[test]
     fn delayed_hardware_stops_draining_as_soon_as_the_last_capture_is_sent() {
         let mut pending = PendingHardwareFrame::default();
+        assert!(!pending.has_pending());
         assert!(!pending.take_drain_attempt());
         pending.on_capture(33, Some(0));
+        assert!(pending.has_pending());
         assert!(pending.take_drain_attempt());
         pending.on_output(Some(33));
+        assert!(!pending.has_pending());
         assert!(!pending.take_drain_attempt());
         pending.on_capture(66, Some(66));
+        assert!(!pending.has_pending());
         assert!(!pending.take_drain_attempt());
     }
 }

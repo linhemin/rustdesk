@@ -1,21 +1,80 @@
 use crate::{quartz, Frame, Pixfmt};
-use std::marker::PhantomData;
-use std::sync::{
-    atomic::{AtomicU32, Ordering},
-    Arc, Mutex, TryLockError,
+use std::{
+    io,
+    marker::PhantomData,
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Condvar, Mutex,
+    },
+    time::{Duration, Instant},
 };
-use std::{io, mem};
+
+struct FrameSlot<T> {
+    frame: Mutex<Option<T>>,
+    ready: Condvar,
+}
+
+impl<T> FrameSlot<T> {
+    fn new() -> Self {
+        Self {
+            frame: Mutex::new(None),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn push(&self, frame: T) {
+        let old = match self.frame.lock() {
+            Ok(mut slot) => {
+                let old = slot.replace(frame);
+                self.ready.notify_one();
+                old
+            }
+            Err(_) => Some(frame),
+        };
+        drop(old);
+    }
+
+    fn take(&self, timeout: Duration) -> io::Result<T> {
+        let mut slot = self
+            .frame
+            .lock()
+            .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
+        if let Some(frame) = slot.take() {
+            return Ok(frame);
+        }
+        if timeout.is_zero() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            let (next_slot, wait_res) = self
+                .ready
+                .wait_timeout(slot, remaining)
+                .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
+            slot = next_slot;
+            if let Some(frame) = slot.take() {
+                return Ok(frame);
+            }
+            if wait_res.timed_out() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+        }
+    }
+}
 
 pub struct Capturer {
     inner: quartz::Capturer,
-    frame: Arc<Mutex<Option<quartz::Frame>>>,
+    frame: Arc<FrameSlot<quartz::Frame>>,
     source_updates: Arc<AtomicU32>,
-    saved_raw_data: Vec<u8>, // for faster compare and copy
 }
 
 impl Capturer {
     pub fn new(display: Display) -> io::Result<Capturer> {
-        let frame = Arc::new(Mutex::new(None));
+        let frame = Arc::new(FrameSlot::new());
         let source_updates = Arc::new(AtomicU32::new(0));
 
         let f = frame.clone();
@@ -28,9 +87,7 @@ impl Capturer {
             Default::default(),
             move |inner| {
                 updates.fetch_add(1, Ordering::Relaxed);
-                if let Ok(mut f) = f.lock() {
-                    *f = Some(inner);
-                }
+                f.push(inner);
             },
         )
         .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
@@ -39,7 +96,6 @@ impl Capturer {
             inner,
             frame,
             source_updates,
-            saved_raw_data: Vec::new(),
         })
     }
 
@@ -57,32 +113,15 @@ impl crate::TraitCapturer for Capturer {
         self.source_updates.swap(0, Ordering::Relaxed)
     }
 
-    fn frame<'a>(&'a mut self, _timeout_ms: std::time::Duration) -> io::Result<Frame<'a>> {
-        match self.frame.try_lock() {
-            Ok(mut handle) => {
-                let mut frame = None;
-                mem::swap(&mut frame, &mut handle);
-
-                match frame {
-                    Some(mut frame) => {
-                        crate::would_block_if_equal(&mut self.saved_raw_data, frame.inner())?;
-                        frame.surface_to_bgra(self.height());
-                        Ok(Frame::PixelBuffer(PixelBuffer {
-                            frame,
-                            data: PhantomData,
-                            width: self.width(),
-                            height: self.height(),
-                        }))
-                    }
-
-                    None => Err(io::ErrorKind::WouldBlock.into()),
-                }
-            }
-
-            Err(TryLockError::WouldBlock) => Err(io::ErrorKind::WouldBlock.into()),
-
-            Err(TryLockError::Poisoned(..)) => Err(io::ErrorKind::Other.into()),
-        }
+    fn frame<'a>(&'a mut self, timeout: Duration) -> io::Result<Frame<'a>> {
+        let mut frame = self.frame.take(timeout)?;
+        frame.surface_to_bgra(self.height());
+        Ok(Frame::PixelBuffer(PixelBuffer {
+            frame,
+            data: PhantomData,
+            width: self.width(),
+            height: self.height(),
+        }))
     }
 }
 
@@ -159,5 +198,33 @@ impl Display {
 
     pub fn is_primary(&self) -> bool {
         self.0.is_primary()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_slot_wakes_waiter_and_keeps_latest_frame() {
+        let slot = Arc::new(FrameSlot::new());
+        assert_eq!(
+            slot.take(Duration::ZERO).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+
+        let producer = slot.clone();
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(10));
+            producer.push(1usize);
+        });
+        let started = Instant::now();
+        assert_eq!(slot.take(Duration::from_millis(300)).unwrap(), 1);
+        assert!(started.elapsed() < Duration::from_millis(200));
+        handle.join().unwrap();
+
+        slot.push(2usize);
+        slot.push(3usize);
+        assert_eq!(slot.take(Duration::ZERO).unwrap(), 3);
     }
 }
