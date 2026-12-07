@@ -91,8 +91,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
   @override
   void initState() {
     super.initState();
+    if (!isWeb && (_managesRemoteInput || !isIOS)) {
+      _uniLinksSubscription = listenUniLinks();
+    }
     if (_managesRemoteInput) {
-      if (!isWeb) _uniLinksSubscription = listenUniLinks();
       _idController.addListener(() {
         _idEmpty.value = _idController.text.isEmpty;
       });
