@@ -1200,13 +1200,18 @@ class _SettingsState extends State<_SettingsContent>
                       MaterialPageRoute<void>(
                           builder: (_) => Scaffold(
                                 appBar: AppBar(
-                                    leadingWidth: 120,
+                                    leadingWidth: 140,
                                     leading: TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8)),
                                       onPressed: () =>
                                           Navigator.of(context).pop(),
                                       icon: const Icon(Icons.chevron_left,
                                           size: 20),
                                       label: Text(translate('Settings'),
+                                          maxLines: 1,
+                                          softWrap: false,
                                           overflow: TextOverflow.ellipsis),
                                     ),
                                     title: Text(translate('Network'),

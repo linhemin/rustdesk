@@ -100,21 +100,27 @@ class HomePageState extends State<HomePage> {
           }
           return false;
         },
-        child: Scaffold(
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: Theme.of(context).brightness == Brightness.dark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark,
+          child: Scaffold(
           extendBody: isIOS && _pages.length > 1,
           // backgroundColor: MyTheme.grayBg,
           appBar: isIOS && _pages[_selectedIndex] is SettingsPage
               ? null
               : AppBar(
-                  toolbarHeight:
-                      isIOS && _pages[_selectedIndex] is ConnectionPage
-                          ? 48
-                          : null,
+                  toolbarHeight: isIOS &&
+                          (_pages[_selectedIndex] is ConnectionPage ||
+                              _pages[_selectedIndex] is IOSFilesPage)
+                      ? 48
+                      : null,
                   titleSpacing: isIOS ? 16 : null,
                   centerTitle: !isIOS,
                   title: isIOS
                       ? Row(children: [
-                          if (_pages[_selectedIndex] is ConnectionPage &&
+                          if ((_pages[_selectedIndex] is ConnectionPage ||
+                                  _pages[_selectedIndex] is IOSFilesPage) &&
                               !bind.isCustomClient())
                             Container(
                               width: 28,
@@ -139,7 +145,9 @@ class HomePageState extends State<HomePage> {
                                       : bind.mainGetAppNameSync(),
                                   overflow: TextOverflow.ellipsis,
                                   style:
-                                      _pages[_selectedIndex] is ConnectionPage
+                                      (_pages[_selectedIndex] is ConnectionPage ||
+                                              _pages[_selectedIndex]
+                                                  is IOSFilesPage)
                                           ? const TextStyle(
                                               fontSize: 18,
                                               fontWeight: FontWeight.w700,
@@ -237,7 +245,7 @@ class HomePageState extends State<HomePage> {
               ),
             ],
           ),
-        ));
+        )));
   }
 
   Widget appTitle() {

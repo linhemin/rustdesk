@@ -11,12 +11,18 @@ import '../../models/platform_model.dart';
 import 'file_manager_page.dart';
 import 'home_page.dart';
 
+String _iosFilesTabTitle() {
+  final raw = translate('files');
+  if (raw.isEmpty) return raw;
+  return raw[0].toUpperCase() + raw.substring(1);
+}
+
 /// Local browsing entry point; remote work uses the existing transfer session.
 class IOSFilesPage extends StatefulWidget implements PageShape {
   IOSFilesPage({super.key});
 
   @override
-  final title = translate('files');
+  final title = _iosFilesTabTitle();
   @override
   final icon = const Icon(Icons.folder_outlined);
   @override
