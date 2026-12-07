@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rustdesk_ui/rustdesk_ui.dart';
 import 'package:flutter_hbb/common/widgets/address_book.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
@@ -825,8 +826,11 @@ class _PeerTabPageState extends State<PeerTabPage>
         child: _createMultiSelection(),
       ),
       if ((usesWorkspaceStyle &&
-              const {TargetPlatform.macOS, TargetPlatform.windows}
-                  .contains(Theme.of(context).platform)) ||
+              const {
+                TargetPlatform.macOS,
+                TargetPlatform.windows,
+                TargetPlatform.linux,
+              }.contains(Theme.of(context).platform)) ||
           ConnectionPeerList.of(context)?.onConnect == null)
         _createPeerViewTypeSwitch(context),
       Offstage(
@@ -987,12 +991,30 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
             ));
   }
 
+  void _clearAndClose() {
+    setState(() {
+      peerSearchTextController.clear();
+      peerSearchText.value = "";
+      drawer = false;
+    });
+  }
+
   Widget _buildSearchBar() {
-    return Container(
-          width: stateGlobal.isPortrait.isTrue ? 120 : 140,
+    final theme = Theme.of(context);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _clearAndClose,
+      },
+      child: Container(
+          width: stateGlobal.isPortrait.isTrue ? 120 : 180,
           decoration: BoxDecoration(
-            color: WorkspaceStyle.elevatedSurface(context),
-            border: Border.all(color: Theme.of(context).dividerColor),
+            color: usesWorkspaceStyle
+                ? WorkspaceStyle.well(context)
+                : WorkspaceStyle.elevatedSurface(context),
+            border: Border.all(
+              color: _focused ? theme.colorScheme.primary : theme.dividerColor,
+              width: _focused ? 1.3 : 1,
+            ),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
@@ -1002,8 +1024,10 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
                   children: [
                     Icon(
                       Icons.search_rounded,
-                      color: Theme.of(context).hintColor,
-                    ).marginSymmetric(horizontal: 4),
+                      size: 16,
+                      color:
+                          _focused ? theme.colorScheme.primary : theme.hintColor,
+                    ).marginSymmetric(horizontal: 6),
                     Expanded(
                       child: TextField(
                         autofocus: true,
@@ -1014,22 +1038,18 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
                         focusNode: _focusNode,
                         textAlign: TextAlign.start,
                         maxLines: 1,
-                        cursorColor: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.color
+                        cursorColor: theme.textTheme.titleLarge?.color
                             ?.withOpacity(0.5),
-                        cursorHeight: 18,
+                        cursorHeight: 16,
                         cursorWidth: 1,
-                        style: const TextStyle(fontSize: 14),
+                        style: const TextStyle(fontSize: 13),
                         decoration: InputDecoration(
                           filled: false,
                           contentPadding:
                               const EdgeInsets.symmetric(vertical: 6),
-                          hintText:
-                              _focused ? null : translate("Search ID"),
-                          hintStyle: TextStyle(
-                              fontSize: 14, color: Theme.of(context).hintColor),
+                          hintText: translate("Search"),
+                          hintStyle:
+                              TextStyle(fontSize: 13, color: theme.hintColor),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
@@ -1037,21 +1057,17 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
                         ),
                       ).workaroundFreezeLinuxMint(),
                     ),
-                    // Icon(Icons.close),
                     IconButton(
                       alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 2),
+                      padding: const EdgeInsets.only(right: 4),
+                      constraints:
+                          const BoxConstraints.tightFor(width: 26, height: 26),
                       tooltip: translate('Close'),
-                      onPressed: () {
-                        setState(() {
-                          peerSearchTextController.clear();
-                          peerSearchText.value = "";
-                          drawer = false;
-                        });
-                      },
+                      onPressed: _clearAndClose,
                       icon: Icon(
-                        Icons.close,
-                        color: Theme.of(context).hintColor,
+                        Icons.close_rounded,
+                        size: 15,
+                        color: theme.hintColor,
                       ),
                     ),
                   ],
@@ -1059,7 +1075,8 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
               )
             ],
           ),
-        );
+        ),
+    );
   }
 }
 

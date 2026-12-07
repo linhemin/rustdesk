@@ -220,24 +220,37 @@ class _PeersViewState extends State<_PeersView>
         if (peers.peers.isEmpty) {
           gFFI.peerTabModel.setCurrentTabCachedPeers([]);
           return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  usesWorkspaceStyle ? Icons.devices_rounded : Icons.sentiment_very_dissatisfied_rounded,
-                  color: usesWorkspaceStyle ? Theme.of(context).colorScheme.primary : Theme.of(context).tabBarTheme.labelColor,
-                  size: 40,
-                ).paddingOnly(bottom: 10),
-                Text(
-                  translate(
-                    _emptyMessages[widget.peers.loadEvent] ?? 'Empty',
-                  ),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Theme.of(context).tabBarTheme.labelColor,
-                  ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (usesWorkspaceStyle)
+                      const WorkspaceIcon(icon: Icons.devices_rounded, size: 48)
+                          .paddingOnly(bottom: 14)
+                    else
+                      Icon(
+                        Icons.sentiment_very_dissatisfied_rounded,
+                        color: Theme.of(context).tabBarTheme.labelColor,
+                        size: 40,
+                      ).paddingOnly(bottom: 10),
+                    Text(
+                      translate(
+                        _emptyMessages[widget.peers.loadEvent] ?? 'Empty',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: usesWorkspaceStyle
+                            ? Theme.of(context).hintColor
+                            : Theme.of(context).tabBarTheme.labelColor,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           );
         } else {
@@ -349,14 +362,32 @@ class _PeersViewState extends State<_PeersView>
                 peers.isEmpty &&
                 filters[0].value.trim().isNotEmpty) {
               return Center(
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.search_off_rounded,
-                    size: 18, color: Theme.of(context).hintColor),
-                const SizedBox(width: 8),
-                Flexible(
-                    child: Text(translate('Empty'),
-                        style: Theme.of(context).textTheme.bodyMedium)),
-              ]));
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.search_off_rounded,
+                          size: 18, color: Theme.of(context).hintColor),
+                      const SizedBox(width: 8),
+                      Flexible(
+                          child: Text(translate('Empty'),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                      color: Theme.of(context).hintColor))),
+                    ]),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () {
+                        peerSearchTextController.clear();
+                        peerSearchText.value = '';
+                      },
+                      child: Text(translate('Clear')),
+                    ),
+                  ],
+                ),
+              );
             }
             if (compact) {
               return ListView.separated(

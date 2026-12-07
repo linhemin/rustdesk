@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'rustdesk_ui.dart';
 
 /// Device identity and actions shared by the home and device-library views.
-class DeviceCard extends StatelessWidget {
+class DeviceCard extends StatefulWidget {
   const DeviceCard({
     super.key,
     required this.name,
@@ -36,9 +36,18 @@ class DeviceCard extends StatelessWidget {
   final bool passwordSaved;
 
   @override
+  State<DeviceCard> createState() => _DeviceCardState();
+}
+
+class _DeviceCardState extends State<DeviceCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final statusColor = online
+    final dark = theme.brightness == Brightness.dark;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final statusColor = widget.online
         ? WorkspaceStyle.success(context)
         : WorkspaceStyle.tertiaryInk(context);
     final icon = Container(
@@ -46,15 +55,15 @@ class DeviceCard extends StatelessWidget {
       height: 40,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: online
+        color: widget.online
             ? WorkspaceStyle.accentSoft(context)
             : WorkspaceStyle.elevatedSurface(context),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Icon(platformIcon,
+      child: Icon(widget.platformIcon,
           size: 20,
-          color: online ? theme.colorScheme.primary : theme.hintColor,
-          semanticLabel: platform),
+          color: widget.online ? theme.colorScheme.primary : theme.hintColor,
+          semanticLabel: widget.platform),
     );
     final identity = Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -63,24 +72,26 @@ class DeviceCard extends StatelessWidget {
         Row(children: [
           Icon(Icons.circle, size: 6, color: statusColor),
           const SizedBox(width: 6),
-          Expanded(
-              child: Text(name,
+          Flexible(
+              child: Text(widget.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(fontSize: 13, fontWeight: FontWeight.w600))),
-          if (passwordSaved) ...[
-            const SizedBox(width: 4),
-            Icon(Icons.key_rounded, size: 12, color: theme.hintColor),
+          if (widget.passwordSaved) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.key_rounded, size: 13, color: theme.hintColor),
           ],
         ]),
         const SizedBox(height: 4),
         Text.rich(
           TextSpan(children: [
-            TextSpan(text: remoteId),
+            TextSpan(text: widget.remoteId),
             TextSpan(
-                text: ' · ${grid && details.isNotEmpty ? details : status}',
-                style: TextStyle(color: grid ? theme.hintColor : statusColor)),
+                text:
+                    ' · ${widget.grid && widget.details.isNotEmpty ? widget.details : widget.status}',
+                style: TextStyle(
+                    color: widget.grid ? theme.hintColor : statusColor)),
           ]),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -89,8 +100,8 @@ class DeviceCard extends StatelessWidget {
               fontFamily: 'monospace',
               color: WorkspaceStyle.tertiaryInk(context)),
         ),
-        if (!grid && note.isNotEmpty)
-          Text(note,
+        if (!widget.grid && widget.note.isNotEmpty)
+          Text(widget.note,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall),
@@ -98,78 +109,108 @@ class DeviceCard extends StatelessWidget {
     );
     return Tooltip(
       triggerMode: TooltipTriggerMode.manual,
-      message: [name, remoteId, if (grid) platform, details, status, note, ...tags]
-          .where((value) => value.isNotEmpty)
-          .join(' · '),
-      child: Container(
-        padding: EdgeInsets.all(grid ? 14 : 12),
-        decoration: BoxDecoration(
-          color:
-              selected ? WorkspaceStyle.accentSoft(context) : theme.cardColor,
-          border: Border.all(
-              color: selected ? theme.colorScheme.primary : theme.dividerColor),
-          borderRadius: BorderRadius.circular(grid ? 12 : 16),
-        ),
-        child: grid
-            ? Column(children: [
-                Expanded(
-                    child: Row(children: [
-                  Expanded(child: identity),
-                  const SizedBox(width: 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 84),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: WorkspaceStyle.elevatedSurface(context),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(platformIcon, size: 12, color: theme.hintColor),
-                        if (platform.isNotEmpty) ...[
-                          const SizedBox(width: 4),
-                          Flexible(
-                              child: Text(platform,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall
-                                      ?.copyWith(fontSize: 10))),
-                        ],
-                      ]),
+      message: [
+        widget.name,
+        widget.remoteId,
+        if (widget.grid) widget.platform,
+        widget.details,
+        widget.status,
+        widget.note,
+        ...widget.tags
+      ].where((value) => value.isNotEmpty).join(' · '),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: reducedMotion ? 0 : 140),
+          curve: Curves.easeOut,
+          padding: EdgeInsets.all(widget.grid ? 14 : 12),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? WorkspaceStyle.accentSoft(context)
+                : theme.cardColor,
+            border: Border.all(
+              color: widget.selected
+                  ? theme.colorScheme.primary
+                  : _hovered
+                      ? WorkspaceStyle.strongBorder(context)
+                      : theme.dividerColor,
+            ),
+            borderRadius: BorderRadius.circular(widget.grid ? 12 : 16),
+            boxShadow: _hovered && !widget.selected
+                ? [
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0x28000000)
+                          : const Color(0x0E0F172A),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
                     ),
-                  ),
-                ])),
-                if (note.isNotEmpty)
-                  Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(note,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall)),
-                Divider(height: 18),
-                SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(status,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: statusColor)),
-                          ...actions,
-                        ])),
-              ])
-            : Row(children: [
-                icon,
-                const SizedBox(width: 12),
-                Expanded(child: identity),
-                ...actions,
-              ]),
+                  ]
+                : null,
+          ),
+          child: widget.grid
+              ? Column(children: [
+                  Expanded(
+                      child: Row(children: [
+                    Expanded(child: identity),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 84),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: WorkspaceStyle.elevatedSurface(context),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(widget.platformIcon,
+                              size: 12, color: theme.hintColor),
+                          if (widget.platform.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            Flexible(
+                                child: Text(widget.platform,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall
+                                        ?.copyWith(fontSize: 10))),
+                          ],
+                        ]),
+                      ),
+                    ),
+                  ])),
+                  if (widget.note.isNotEmpty)
+                    Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(widget.note,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall)),
+                  Divider(height: 18),
+                  SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(widget.status,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall
+                                    ?.copyWith(color: statusColor)),
+                            ...widget.actions,
+                          ])),
+                ])
+              : Row(children: [
+                  icon,
+                  const SizedBox(width: 12),
+                  Expanded(child: identity),
+                  ...widget.actions,
+                ]),
+        ),
       ),
     );
   }

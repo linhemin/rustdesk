@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rustdesk_ui/device_card.dart';
@@ -139,6 +140,87 @@ void main() {
     for (final label in ['Windows', 'Transfer file', 'Terminal', 'Connect']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop card highlights border and shadow on pointer hover',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: WorkspaceStyle.apply(ThemeData(platform: TargetPlatform.macOS)),
+      home: const Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 320,
+            height: 72,
+            child: DeviceCard(
+              name: 'Studio Mac',
+              remoteId: '842 193 506',
+              platform: 'macOS',
+              platformIcon: Icons.laptop_mac_rounded,
+              online: true,
+              status: 'Online',
+              actions: [],
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    BoxDecoration readDecoration() => tester
+        .widget<AnimatedContainer>(find.byType(AnimatedContainer))
+        .decoration! as BoxDecoration;
+
+    expect(readDecoration().boxShadow, isNull);
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+
+    await gesture.moveTo(tester.getCenter(find.byType(DeviceCard)));
+    await tester.pumpAndSettle();
+    expect(readDecoration().boxShadow, isNotEmpty);
+
+    await gesture.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(readDecoration().boxShadow, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('saved-password key icon stays inline beside the device name',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: WorkspaceStyle.apply(ThemeData(platform: TargetPlatform.macOS)),
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 560,
+            height: 72,
+            child: DeviceCard(
+              name: 'Studio Mac',
+              remoteId: '842 193 506',
+              platform: 'macOS',
+              platformIcon: Icons.laptop_mac_rounded,
+              online: true,
+              passwordSaved: true,
+              status: 'Online',
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.folder_outlined),
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    final nameRect = tester.getRect(find.text('Studio Mac'));
+    final keyRect = tester.getRect(find.byIcon(Icons.key_rounded));
+    final actionRect = tester.getRect(find.byIcon(Icons.folder_outlined));
+    expect((keyRect.left - nameRect.right).abs(), lessThan(16));
+    expect((keyRect.center.dy - nameRect.center.dy).abs(), lessThan(4));
+    expect(actionRect.left - keyRect.right, greaterThan(100));
     expect(tester.takeException(), isNull);
   });
 }
