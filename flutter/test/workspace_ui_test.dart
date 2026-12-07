@@ -30,6 +30,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const RustDeskPreview());
     expect(find.text('Accessible devices'), findsNothing);
+    final connectRect = tester.getRect(find.ancestor(
+        of: find.text('Connect'), matching: find.bySubtype<ElevatedButton>()));
+    final menuRect = tester.getRect(find.byTooltip('More connection modes'));
+    expect(connectRect.height, menuRect.height);
+    expect(connectRect.top, menuRect.top);
     await tester.enterText(find.byType(TextFormField), '123 456 789');
     await tester.tap(find.byTooltip('More connection modes'));
     await tester.pumpAndSettle();

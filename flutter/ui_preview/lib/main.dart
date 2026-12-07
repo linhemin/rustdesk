@@ -339,6 +339,8 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
               final primary = ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size(0, 44),
+                  fixedSize: const Size.fromHeight(44),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   elevation: 0,
                   shape: const RoundedRectangleBorder(borderRadius: startRadius),
                 ),
