@@ -174,7 +174,7 @@ class _PeerTabPageState extends State<PeerTabPage>
     final labeled = usesWorkspaceStyle && (isWindows || isMacOS || isLinux || isWebDesktop);
     final canScroll = labeled || model.isVisibleEnabled[PeerTabIndex.owned.index];
     var counter = -1;
-    return ReorderableListView(
+    final list = ReorderableListView(
         buildDefaultDragHandles: false,
         onReorder: model.reorder,
         scrollDirection: Axis.horizontal,
@@ -238,6 +238,7 @@ class _PeerTabPageState extends State<PeerTabPage>
                     ),
                   ));
         }).toList());
+    return labeled ? HorizontalScrollFade(child: list) : list;
   }
 
   Widget _iPhoneCollection(BuildContext context, PeerTabModel model) {
@@ -1364,5 +1365,72 @@ class PullDownMenuEntryImpl extends StatelessWidget
   @override
   Widget build(BuildContext context) {
     return child;
+  }
+}
+
+class HorizontalScrollFade extends StatefulWidget {
+  final Widget child;
+  final double fadeWidth;
+
+  const HorizontalScrollFade({
+    super.key,
+    required this.child,
+    this.fadeWidth = 28,
+  });
+
+  @override
+  State<HorizontalScrollFade> createState() => _HorizontalScrollFadeState();
+}
+
+class _HorizontalScrollFadeState extends State<HorizontalScrollFade> {
+  bool _fadeStart = false;
+  bool _fadeEnd = false;
+
+  void _update(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.horizontal) return;
+    final start = metrics.pixels > 0.5;
+    final end = metrics.maxScrollExtent - metrics.pixels > 0.5;
+    if (start != _fadeStart || end != _fadeEnd) {
+      setState(() {
+        _fadeStart = start;
+        _fadeEnd = end;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) {
+        _update(n.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          _update(n.metrics);
+          return false;
+        },
+        child: widget.child,
+      ),
+    );
+    if (!_fadeStart && !_fadeEnd) return child;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final stop = bounds.width <= 0
+            ? 0.0
+            : (widget.fadeWidth / bounds.width).clamp(0.0, 0.25);
+        return LinearGradient(
+          colors: [
+            _fadeStart ? Colors.transparent : Colors.black,
+            Colors.black,
+            Colors.black,
+            _fadeEnd ? Colors.transparent : Colors.black,
+          ],
+          stops: [0.0, _fadeStart ? stop : 0.0, _fadeEnd ? 1.0 - stop : 1.0, 1.0],
+        ).createShader(bounds);
+      },
+      child: child,
+    );
   }
 }
