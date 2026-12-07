@@ -868,13 +868,12 @@ class _ConnectionPageState extends State<ConnectionPage>
               Container(
                 width: 1,
                 height: 44,
-                color: Theme.of(context).colorScheme.primary,
+                color: WorkspaceStyle.blue,
                 alignment: Alignment.center,
                 child: Container(
                   width: 1,
                   height: 20,
-                  color:
-                      Theme.of(context).colorScheme.onPrimary.withOpacity(0.24),
+                  color: Colors.white.withOpacity(0.28),
                 ),
               ),
               Builder(
@@ -885,7 +884,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                   return Tooltip(
                     message: translate('More'),
                     child: Material(
-                      color: Theme.of(context).colorScheme.primary,
+                      color: WorkspaceStyle.blue,
                       borderRadius: endRadius,
                       child: Obx(() => InkWell(
                             hoverColor: WorkspaceStyle.accentHover(context),

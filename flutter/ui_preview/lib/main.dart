@@ -172,6 +172,7 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                     onPressed: () => showModalBottomSheet<void>(
                         context: context,
                         isScrollControlled: true,
+                        constraints: const BoxConstraints(maxWidth: 390),
                         builder: (context) => SafeArea(
                             child: SingleChildScrollView(
                                 padding: EdgeInsets.fromLTRB(
@@ -246,7 +247,12 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                   visualDensity: VisualDensity.compact,
                   icon: Icon(Icons.copy_rounded,
                       size: 18, color: Theme.of(context).hintColor),
-                  onPressed: () => previewAction('Copy ID'),
+                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          'UI preview only — sample ID is not copied to clipboard.'),
+                    ),
+                  ),
                 ),
               ]),
               const Padding(
@@ -391,7 +397,7 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                 label: const Text('Connect'),
               );
               final menuTrigger = Material(
-                color: theme.colorScheme.primary,
+                color: WorkspaceStyle.blue,
                 borderRadius: endRadius,
                 child: PopupMenuButton<String>(
                   tooltip: 'More connection modes',
@@ -428,12 +434,12 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                   Container(
                     width: 1,
                     height: 44,
-                    color: theme.colorScheme.primary,
+                    color: WorkspaceStyle.blue,
                     alignment: Alignment.center,
                     child: Container(
                       width: 1,
                       height: 20,
-                      color: theme.colorScheme.onPrimary.withOpacity(0.28),
+                      color: Colors.white.withOpacity(0.28),
                     ),
                   ),
                   menuTrigger,

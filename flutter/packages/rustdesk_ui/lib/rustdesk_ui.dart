@@ -66,7 +66,7 @@ class WorkspaceStyle {
   static Color accentHover(BuildContext context) =>
       _dark(context) ? const Color(0xff3b7be8) : const Color(0xff1d4ed8);
   static Color success(BuildContext context) =>
-      _dark(context) ? const Color(0xff10b981) : const Color(0xff059669);
+      _dark(context) ? const Color(0xff10b981) : const Color(0xff047857);
   static Color warning(BuildContext context) =>
       _dark(context) ? const Color(0xfff59e0b) : const Color(0xffd97706);
   static Color information(BuildContext context) =>
@@ -187,7 +187,7 @@ class WorkspaceStyle {
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
         elevation: 0,
-        backgroundColor: accent,
+        backgroundColor: blue,
         foregroundColor: Colors.white,
         shape: shape,
         textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
@@ -195,7 +195,7 @@ class WorkspaceStyle {
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
         elevation: 0,
-        backgroundColor: accent,
+        backgroundColor: blue,
         foregroundColor: Colors.white,
         shape: shape,
         textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
