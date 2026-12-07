@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use crate::{
     check_port,
-    common::input::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP},
+    common::input::{MOUSE_BUTTON_LEFT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP},
     create_symmetric_key_msg, decode_id_pk, decode_id_pk_dtls, dtls_fingerprint_bound, get_rs_pk,
     is_keyboard_mode_supported,
     kcp_stream::KcpStream,
@@ -5388,30 +5388,23 @@ pub fn send_pointer_device_event(
     interface.send(Data::Message(msg_out));
 }
 
-/// Activate OS by sending mouse movement.
+/// Activate OS by sending mouse movement and a left click to bring up the
+/// lock-screen password input box.
 ///
 /// # Arguments
 ///
 /// * `interface` - The interface for sending data.
-/// * `send_left_click` - Whether to send a click event.
-fn activate_os(interface: &impl Interface, send_left_click: bool) {
+fn activate_os(interface: &impl Interface) {
     let left_down = MOUSE_BUTTON_LEFT << 3 | MOUSE_TYPE_DOWN;
     let left_up = MOUSE_BUTTON_LEFT << 3 | MOUSE_TYPE_UP;
-    let right_down = MOUSE_BUTTON_RIGHT << 3 | MOUSE_TYPE_DOWN;
-    let right_up = MOUSE_BUTTON_RIGHT << 3 | MOUSE_TYPE_UP;
     send_mouse(left_up, 0, 0, false, false, false, false, interface);
     std::thread::sleep(Duration::from_millis(50));
     send_mouse(0, 0, 0, false, false, false, false, interface);
     std::thread::sleep(Duration::from_millis(50));
     send_mouse(0, 3, 3, false, false, false, false, interface);
-    let (click_down, click_up) = if send_left_click {
-        (left_down, left_up)
-    } else {
-        (right_down, right_up)
-    };
     std::thread::sleep(Duration::from_millis(50));
-    send_mouse(click_down, 0, 0, false, false, false, false, interface);
-    send_mouse(click_up, 0, 0, false, false, false, false, interface);
+    send_mouse(left_down, 0, 0, false, false, false, false, interface);
+    send_mouse(left_up, 0, 0, false, false, false, false, interface);
     /*
     let mut key_event = KeyEvent::new();
     // do not use Esc, which has problem with Linux
@@ -5444,14 +5437,13 @@ pub fn input_os_password(p: String, activate: bool, interface: impl Interface) {
 /// * `activate` - Whether to activate OS.
 /// * `interface` - The interface for sending data.
 fn _input_os_password(p: String, activate: bool, interface: impl Interface) {
-    let input_password = !p.is_empty();
+    if p.is_empty() {
+        return;
+    }
     if activate {
         // Click event is used to bring up the password input box.
-        activate_os(&interface, input_password);
+        activate_os(&interface);
         std::thread::sleep(Duration::from_millis(1200));
-    }
-    if !input_password {
-        return;
     }
     let mut key_event = KeyEvent::new();
     key_event.mode = KeyboardMode::Legacy.into();
@@ -5474,7 +5466,7 @@ pub fn auto_login(p: String, pi: &PeerInfo, interface: impl Interface) {
         return;
     }
     std::thread::spawn(move || {
-        activate_os(&interface, true);
+        activate_os(&interface);
         std::thread::sleep(Duration::from_millis(1200));
         let mut msg_out = Message::new();
         msg_out.set_os_login(OSLogin {
@@ -7316,5 +7308,91 @@ mod kx_tests {
         let (seen, decrypted) = handshake(KX_VERSION_LATEST, Some(0)).await;
         assert_eq!(seen.picked, 1);
         assert!(!seen.decrypted && !decrypted);
+    }
+}
+
+#[cfg(test)]
+mod input_os_password_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[derive(Clone, Default)]
+    struct MockInterface {
+        sent: Arc<Mutex<Vec<Message>>>,
+    }
+
+    #[async_trait]
+    impl Interface for MockInterface {
+        fn send(&self, data: Data) {
+            if let Data::Message(msg) = data {
+                self.sent.lock().unwrap().push(msg);
+            }
+        }
+        fn msgbox(&self, _msgtype: &str, _title: &str, _text: &str, _link: &str) {}
+        fn handle_login_error(&self, _err: &str) -> bool {
+            false
+        }
+        fn handle_peer_info(&self, _pi: PeerInfo) {}
+        fn set_multiple_windows_session(&self, _sessions: Vec<WindowsSession>) {}
+        async fn handle_hash(
+            &self,
+            _pass: &str,
+            _hash: Hash,
+            _trust: &mut crate::trusted_devices::client::Session,
+            _peer: &mut Stream,
+        ) -> bool {
+            false
+        }
+        async fn handle_login_from_ui(
+            &self,
+            _os_username: String,
+            _os_password: String,
+            _password: String,
+            _remember: bool,
+            _trust: &mut crate::trusted_devices::client::Session,
+            _peer: &mut Stream,
+        ) {
+        }
+        async fn handle_test_delay(&self, _t: TestDelay, _peer: &mut Stream) {}
+        fn get_lch(&self) -> Arc<RwLock<LoginConfigHandler>> {
+            Arc::new(RwLock::new(LoginConfigHandler::default()))
+        }
+    }
+
+    #[test]
+    fn empty_os_password_sends_no_mouse_or_key_events() {
+        let iface = MockInterface::default();
+        _input_os_password(String::new(), true, iface.clone());
+        assert!(iface.sent.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn non_empty_os_password_left_clicks_and_sends_password() {
+        let iface = MockInterface::default();
+        _input_os_password("secret".to_owned(), true, iface.clone());
+        let sent = iface.sent.lock().unwrap();
+        let mouse_masks: Vec<i32> = sent
+            .iter()
+            .filter_map(|m| match &m.union {
+                Some(message::Union::MouseEvent(me)) => Some(me.mask),
+                _ => None,
+            })
+            .collect();
+        let left_down = MOUSE_BUTTON_LEFT << 3 | MOUSE_TYPE_DOWN;
+        let left_up = MOUSE_BUTTON_LEFT << 3 | MOUSE_TYPE_UP;
+        let right_down = crate::common::input::MOUSE_BUTTON_RIGHT << 3 | MOUSE_TYPE_DOWN;
+        assert!(mouse_masks.contains(&left_down));
+        assert!(mouse_masks.contains(&left_up));
+        assert!(!mouse_masks.contains(&right_down));
+        let key_events: Vec<&KeyEvent> = sent
+            .iter()
+            .filter_map(|m| match &m.union {
+                Some(message::Union::KeyEvent(ke)) => Some(ke),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(key_events.len(), 2);
+        assert_eq!(key_events[0].seq(), "secret");
+        assert_eq!(key_events[1].control_key(), ControlKey::Return);
     }
 }
