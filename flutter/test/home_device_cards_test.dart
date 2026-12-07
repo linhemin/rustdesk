@@ -185,4 +185,42 @@ void main() {
     expect(readDecoration().boxShadow, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('saved-password key icon stays inline beside the device name',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: WorkspaceStyle.apply(ThemeData(platform: TargetPlatform.macOS)),
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 560,
+            height: 72,
+            child: DeviceCard(
+              name: 'Studio Mac',
+              remoteId: '842 193 506',
+              platform: 'macOS',
+              platformIcon: Icons.laptop_mac_rounded,
+              online: true,
+              passwordSaved: true,
+              status: 'Online',
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.folder_outlined),
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    final nameRect = tester.getRect(find.text('Studio Mac'));
+    final keyRect = tester.getRect(find.byIcon(Icons.key_rounded));
+    final actionRect = tester.getRect(find.byIcon(Icons.folder_outlined));
+    expect((keyRect.left - nameRect.right).abs(), lessThan(16));
+    expect((keyRect.center.dy - nameRect.center.dy).abs(), lessThan(4));
+    expect(actionRect.left - keyRect.right, greaterThan(100));
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -72,15 +72,15 @@ class _DeviceCardState extends State<DeviceCard> {
         Row(children: [
           Icon(Icons.circle, size: 6, color: statusColor),
           const SizedBox(width: 6),
-          Expanded(
+          Flexible(
               child: Text(widget.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(fontSize: 13, fontWeight: FontWeight.w600))),
           if (widget.passwordSaved) ...[
-            const SizedBox(width: 4),
-            Icon(Icons.key_rounded, size: 12, color: theme.hintColor),
+            const SizedBox(width: 6),
+            Icon(Icons.key_rounded, size: 13, color: theme.hintColor),
           ],
         ]),
         const SizedBox(height: 4),

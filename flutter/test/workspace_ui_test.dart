@@ -22,19 +22,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('device search and settings navigation work on desktop',
+  testWidgets('device search, mode menu, and settings navigation work on desktop',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const RustDeskPreview());
-    await tester.tap(find.text('Accessible devices'));
+    expect(find.text('Accessible devices'), findsNothing);
+    await tester.enterText(find.byType(TextFormField), '123 456 789');
+    await tester.tap(find.byTooltip('More connection modes'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Transfer file'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(
+            'UI preview only — Transfer file does not start a real session.'),
+        findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'Office');
     await tester.pumpAndSettle();
     expect(find.text('Office workstation'), findsOneWidget);
     expect(find.text('Studio Mac'), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Preferences'), findsOneWidget);

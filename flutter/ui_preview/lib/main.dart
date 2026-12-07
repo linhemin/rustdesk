@@ -78,7 +78,6 @@ class PreviewWorkspace extends StatefulWidget {
 
 class _PreviewWorkspaceState extends State<PreviewWorkspace> {
   int selected = 0;
-  int mode = 0;
   bool notifications = true;
   bool clipboard = true;
   String query = '';
@@ -123,20 +122,23 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
     super.dispose();
   }
 
-  void previewAction() => ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('UI preview only — no remote connection is made.')),
+  void previewAction([String? modeLabel]) =>
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(modeLabel == null
+                ? 'UI preview only — no remote connection is made.'
+                : 'UI preview only — $modeLabel does not start a real session.')),
       );
 
   @override
   Widget build(BuildContext context) =>
       LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 720;
-        final screen = selected == 3
+        final screen = selected == 2
             ? settings()
-            : selected == 2 && !compact
+            : selected == 1 && !compact
                 ? identity()
-                : compact || selected == 1
+                : compact
                     ? directory()
                     : composer();
         final body = ListView(
@@ -150,19 +152,17 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                   package: 'rustdesk_ui', filterQuality: FilterQuality.medium),
               destinations: const [
                 WorkspaceDestination('Connection', Icons.north_east_rounded),
-                WorkspaceDestination(
-                    'Accessible devices', Icons.devices_rounded),
                 WorkspaceDestination('Your Desktop', Icons.laptop_mac_rounded),
               ],
               current: selected,
               onSelect: (i) => setState(() => selected = i),
               settings: 'Settings',
-              onSettings: () => setState(() => selected = 3),
+              onSettings: () => setState(() => selected = 2),
               child: body);
         }
         return Column(children: [
           Expanded(child: body),
-          if (selected != 3)
+          if (selected != 2)
             Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -188,8 +188,8 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                     icon: const Icon(Icons.north_east_rounded),
                     label: const Text('Connect'))),
           BottomNavigationBar(
-              currentIndex: selected == 3 ? 1 : 0,
-              onTap: (i) => setState(() => selected = i == 1 ? 3 : 1),
+              currentIndex: selected == 2 ? 1 : 0,
+              onTap: (i) => setState(() => selected = i == 1 ? 2 : 0),
               items: const [
                 BottomNavigationBarItem(
                     icon: Icon(Icons.devices_outlined), label: 'Connection'),
@@ -227,37 +227,93 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
 
   Widget composer() =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Connection',
-            style: Theme.of(context)
-                .textTheme
-                .headlineSmall
-                ?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 16),
-        SessionModePicker(choices: const [
-          WorkspaceDestination(
-              'Control Remote Desktop', Icons.desktop_windows_outlined),
-          WorkspaceDestination('Transfer file', Icons.folder_open_rounded),
-          WorkspaceDestination('Terminal', Icons.terminal_rounded),
-          WorkspaceDestination('View camera', Icons.videocam_outlined),
-        ], selected: mode, onSelect: (value) => setState(() => mode = value)),
-        const SizedBox(height: 16),
         formPanel(),
         const SizedBox(height: 24),
-        Text('Recent sessions', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 4),
-        for (final device in devices) deviceRow(device),
+        Row(
+          children: [
+            Expanded(
+              child: Text('Recent sessions',
+                  style: Theme.of(context).textTheme.titleLarge),
+            ),
+            SizedBox(
+              width: 220,
+              child: TextField(
+                controller: searchController,
+                decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'Search devices',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear',
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () {
+                              searchController.clear();
+                              setState(() => query = '');
+                            },
+                          ),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10)),
+                onChanged: (value) => setState(() => query = value),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final device in devices.where(
+            (device) => device.$1.toLowerCase().contains(query.toLowerCase())))
+          deviceRow(device),
+        if (devices.every(
+            (device) => !device.$1.toLowerCase().contains(query.toLowerCase())))
+          Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                  child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  muted('No matching devices'),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () {
+                      searchController.clear();
+                      setState(() => query = '');
+                    },
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ))),
       ]);
 
   Widget formPanel({VoidCallback? onSubmit}) {
-    void submit() {
-      if (form.currentState!.validate()) (onSubmit ?? previewAction)();
+    void submit([String? modeLabel]) {
+      if (form.currentState!.validate()) {
+        if (modeLabel != null) {
+          previewAction(modeLabel);
+        } else {
+          (onSubmit ?? previewAction)();
+        }
+      }
     }
+
+    const startRadius = BorderRadiusDirectional.horizontal(
+      start: Radius.circular(10),
+    );
+    const endRadius = BorderRadiusDirectional.horizontal(
+      end: Radius.circular(10),
+    );
+    const modeChoices = [
+      ('Transfer file', Icons.folder_outlined),
+      ('Terminal', Icons.terminal_rounded),
+      ('View camera', Icons.videocam_outlined),
+      ('TCP tunneling', Icons.swap_horiz_rounded),
+    ];
 
     return ConnectionPanel(
         title: 'Remote ID',
         controls: Form(
             key: form,
             child: LayoutBuilder(builder: (context, bounds) {
+              final theme = Theme.of(context);
               final input = ValueListenableBuilder<TextEditingValue>(
                 valueListenable: remoteId,
                 builder: (_, value, __) => TextFormField(
@@ -280,22 +336,71 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                         : null,
                     onFieldSubmitted: (_) => submit()),
               );
-              final action = ElevatedButton.icon(
-                  style:
-                      ElevatedButton.styleFrom(minimumSize: const Size(0, 44)),
-                  onPressed: submit,
-                  icon: const Icon(Icons.north_east_rounded, size: 18),
-                  label: const Text('Connect'));
+              final primary = ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  elevation: 0,
+                  shape: const RoundedRectangleBorder(borderRadius: startRadius),
+                ),
+                onPressed: submit,
+                icon: const Icon(Icons.north_east_rounded, size: 18),
+                label: const Text('Connect'),
+              );
+              final menuTrigger = Material(
+                color: theme.colorScheme.primary,
+                borderRadius: endRadius,
+                child: PopupMenuButton<String>(
+                  tooltip: 'More connection modes',
+                  offset: const Offset(0, 48),
+                  onSelected: submit,
+                  itemBuilder: (_) => [
+                    for (final choice in modeChoices)
+                      PopupMenuItem<String>(
+                        value: choice.$1,
+                        child: Row(
+                          children: [
+                            Icon(choice.$2, size: 16, color: theme.hintColor),
+                            const SizedBox(width: 10),
+                            Text(choice.$1),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: SizedBox(
+                    width: 34,
+                    height: 44,
+                    child: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: theme.colorScheme.onPrimary,
+                    ),
+                  ),
+                ),
+              );
+              final action = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  bounds.maxWidth >= 330 ? primary : Expanded(child: primary),
+                  Container(
+                    width: 1,
+                    height: 44,
+                    color: theme.colorScheme.onPrimary.withOpacity(0.24),
+                  ),
+                  menuTrigger,
+                ],
+              );
               if (bounds.maxWidth >= 330) {
-                return Row(children: [
-                  Expanded(child: input),
-                  const SizedBox(width: 6),
-                  action
-                ]);
+                return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: input),
+                      const SizedBox(width: 8),
+                      action
+                    ]);
               }
               return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [input, action]);
+                  children: [input, const SizedBox(height: 8), action]);
             })));
   }
 
