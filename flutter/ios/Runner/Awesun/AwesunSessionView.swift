@@ -12,7 +12,8 @@ struct AwesunSessionView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if model.mouseVisible && model.sheet != .gamepad && model.sheet != .guide && !model.functionsOpen {
-                AwesunVirtualMouseView(model: model, screenSize: size)
+                AwesunVirtualMouseView(
+                    model: model, position: model.mousePosition, screenSize: size)
             }
             sessionControls
                 .zIndex(model.sheet == .gamepad && !model.functionsOpen ? 1 : 0)
@@ -390,12 +391,13 @@ enum AwesunMouseRegion: Equatable {
 
 struct AwesunVirtualMouseView: View {
     @ObservedObject var model: AwesunSessionModel
+    @ObservedObject var position: AwesunMousePosition
     let screenSize: CGSize
 
     var body: some View {
         let area = AwesunControlLayout.mouseArea(in: screenSize, obstruction: model.mouseObstruction)
         let geometry = AwesunControlLayout.mouseGeometry(
-            model.mouseAnchor, in: screenSize, viewport: model.mouseViewport,
+            position.anchor, in: screenSize, viewport: model.mouseViewport,
             obstruction: model.mouseObstruction)
         let pointer = geometry.pointer
         let center = geometry.center

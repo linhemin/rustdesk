@@ -435,13 +435,15 @@ class _RawTouchGestureDetectorRegionState
       if (_isAbsoluteCanvasTap) {
         await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
       } else {
-        await ffi.cursorModel.updatePan(d.delta, d.localPosition, false);
+        await ffi.cursorModel.updatePan(d.delta, d.localPosition, false,
+            timestamp: d.sourceTimeStamp);
       }
       return;
     }
     if (!handleTouch) {
       if (isSpecialHoldDragActive) return;
-      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch);
+      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch,
+          timestamp: d.sourceTimeStamp);
     }
   }
 
@@ -581,7 +583,8 @@ class _RawTouchGestureDetectorRegionState
     }
     if (_usesAwesunCanvas) {
       if (!ffiModel.touchMode) {
-        await ffi.cursorModel.updatePan(d.delta, d.localPosition, false);
+        await ffi.cursorModel.updatePan(d.delta, d.localPosition, false,
+            timestamp: d.sourceTimeStamp);
       } else if (!canvasLocked) {
         final drag = widget.canvasDrag;
         if (drag == null) {
@@ -600,12 +603,14 @@ class _RawTouchGestureDetectorRegionState
     if (inputModel.relativeMouseMode.value) {
       await inputModel.sendMobileRelativeMouseMove(d.delta.dx, d.delta.dy);
     } else {
-      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch);
+      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch,
+          timestamp: d.sourceTimeStamp);
     }
   }
 
   onOneFingerPanEnd(DragEndDetails d) async {
     _touchModePanStarted = false;
+    ffi.cursorModel.resetMobilePointerMotion();
     if (_usesAwesunCanvas || isNotTouchBasedDevice()) {
       return;
     }
@@ -768,9 +773,11 @@ class _RawTouchGestureDetectorRegionState
               _lastTapDownDetails = null;
               _wheelAxis = null;
               _wheelRemainder = 0;
+              ffi.cursorModel.resetMobilePointerMotion();
             }
             ..onEnd = (_) {
               _releaseSessionObject();
+              ffi.cursorModel.resetMobilePointerMotion();
             }
             ..onSingleDrag = _dragSessionCanvas
             ..onScroll = _scrollSessionAt

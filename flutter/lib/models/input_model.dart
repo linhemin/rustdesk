@@ -23,6 +23,7 @@ import 'local_flutter_shortcuts.dart';
 import 'relative_mouse_model.dart';
 import '../common.dart';
 import '../consts.dart';
+import '../mobile/session_viewport.dart';
 
 /// Mouse button enum.
 enum MouseButtons { left, right, wheel, back, forward }
@@ -1417,9 +1418,17 @@ class InputModel {
   Future<void> releaseVirtualMouseDrag() =>
       _sendMouseUnchecked('up', MouseButtons.left);
 
+  late final PointerMoveCoalescer _moveCoalescer = PointerMoveCoalescer(
+    (x, y) => bind.sessionSendMouse(
+      sessionId: sessionId,
+      msg: json.encode(modify({'x': '$x', 'y': '$y'})),
+    ),
+  );
+
   /// Send scroll event with scroll distance [y].
   Future<void> scroll(int y) async {
     if (isViewCamera) return;
+    if (isMobile) await _moveCoalescer.flush();
     await bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json
@@ -1428,6 +1437,7 @@ class InputModel {
 
   Future<void> scrollTouchWheel(int x, int y) async {
     if (!keyboardPerm || isViewOnly || isViewCamera) return;
+    if (isMobile) await _moveCoalescer.flush();
     await bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json.encode(modify({'type': 'wheel', 'x': '$x', 'y': '$y'})));
@@ -1452,6 +1462,7 @@ class InputModel {
   /// Used for side button releases that must go through even if permissions
   /// changed after the matching down was sent.
   Future<void> _sendMouseUnchecked(String type, MouseButtons button) async {
+    if (isMobile) await _moveCoalescer.flush();
     await bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json.encode(modify({'type': type, 'buttons': button.value})));
@@ -1496,6 +1507,10 @@ class InputModel {
   Future<void> moveMouse(double x, double y) async {
     if (!keyboardPerm) return;
     if (isViewCamera) return;
+    if (isMobile) {
+      await _moveCoalescer.send(x, y);
+      return;
+    }
     var x2 = x.toInt();
     var y2 = y.toInt();
     await bind.sessionSendMouse(

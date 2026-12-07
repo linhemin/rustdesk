@@ -2306,7 +2306,7 @@ class _RemotePageState extends State<RemotePage>
                 );
               })
             else
-              ImagePaint(ffiModel: gFFI.ffiModel),
+              RepaintBoundary(child: ImagePaint(ffiModel: gFFI.ffiModel)),
             if (!isMobile)
               Positioned(
                 top: 10,
@@ -3088,7 +3088,7 @@ class _LocalMobileCursorPaint extends StatelessWidget {
     return Positioned(
       left: left,
       top: top,
-      child: const LocalPointerArrow(),
+      child: const RepaintBoundary(child: LocalPointerArrow()),
     );
   }
 }
@@ -3134,12 +3134,14 @@ class CursorPaint extends StatelessWidget {
     }
     final s2 = s < mins ? mins : s;
     final adjust = c.getAdjustY();
-    return CustomPaint(
-      painter: ImagePainter(
-          image: image,
-          x: (m.x - hotx) * factor + c.x / s2,
-          y: (m.y - hoty) * factor + (c.y + adjust) / s2,
-          scale: s2),
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: ImagePainter(
+            image: image,
+            x: (m.x - hotx) * factor + c.x / s2,
+            y: (m.y - hoty) * factor + (c.y + adjust) / s2,
+            scale: s2),
+      ),
     );
   }
 }

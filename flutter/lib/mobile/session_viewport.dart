@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -241,4 +242,167 @@ Offset computeAwesunEdgePanVelocity({
     axis(requestedCenter.dx, minCenter.dx, maxCenter.dx),
     axis(requestedCenter.dy, minCenter.dy, maxCenter.dy),
   );
+}
+
+/// Velocity-based pointer acceleration curve for mobile trackpad-style cursor
+/// movement.
+///
+/// Slow finger movements use reduced gain for sub-pixel aiming precision,
+/// medium speeds track naturally (~1x), and fast swipes accelerate smoothly so
+/// a single thumb flick can cross a large remote display.
+double computeMobilePointerGain(double logicalSpeedPxPerSec) {
+  if (!logicalSpeedPxPerSec.isFinite || logicalSpeedPxPerSec <= 0) {
+    return 0.55;
+  }
+  const slowCutoff = 55.0;
+  const mediumCutoff = 260.0;
+  const fastCutoff = 920.0;
+  const minGain = 0.55;
+  const midLowGain = 0.95;
+  const midHighGain = 1.35;
+  const maxGain = 2.40;
+
+  if (logicalSpeedPxPerSec <= slowCutoff) {
+    final t = logicalSpeedPxPerSec / slowCutoff;
+    // Smoothstep for gentle precision entry.
+    final s = t * t * (3.0 - 2.0 * t);
+    return minGain + (midLowGain - minGain) * s;
+  }
+  if (logicalSpeedPxPerSec <= mediumCutoff) {
+    final t = (logicalSpeedPxPerSec - slowCutoff) / (mediumCutoff - slowCutoff);
+    return midLowGain + (midHighGain - midLowGain) * t;
+  }
+  final t = ((logicalSpeedPxPerSec - mediumCutoff) /
+          (fastCutoff - mediumCutoff))
+      .clamp(0.0, 1.0)
+      .toDouble();
+  return midHighGain + (maxGain - midHighGain) * t;
+}
+
+/// Stateful velocity tracker that maps mobile logical touch deltas to smooth
+/// remote cursor deltas with velocity-based acceleration.
+class MobilePointerMotion {
+  static const Duration _strokeGap = Duration(milliseconds: 120);
+  static const double _speedAlpha = 0.45;
+
+  Duration? _lastTimestamp;
+  double _smoothedSpeed = 0.0;
+
+  void reset() {
+    _lastTimestamp = null;
+    _smoothedSpeed = 0.0;
+  }
+
+  /// Transforms a logical screen-space [screenDelta] into a remote-display
+  /// pixel delta using [scale] and the touch [timestamp].
+  Offset mapDelta(
+    Offset screenDelta, {
+    required double scale,
+    Duration? timestamp,
+  }) {
+    if (!scale.isFinite || scale <= 0 || screenDelta == Offset.zero) {
+      return Offset.zero;
+    }
+    double gain = 1.0;
+    if (timestamp != null) {
+      final prev = _lastTimestamp;
+      _lastTimestamp = timestamp;
+      if (prev != null) {
+        final dtUs = (timestamp - prev).inMicroseconds;
+        if (dtUs > 0 && dtUs <= _strokeGap.inMicroseconds) {
+          final dtSec = dtUs / Duration.microsecondsPerSecond;
+          final instantSpeed = screenDelta.distance / dtSec;
+          _smoothedSpeed = _smoothedSpeed == 0.0
+              ? instantSpeed
+              : _smoothedSpeed + (instantSpeed - _smoothedSpeed) * _speedAlpha;
+          gain = computeMobilePointerGain(_smoothedSpeed);
+        } else if (dtUs > _strokeGap.inMicroseconds) {
+          _smoothedSpeed = 0.0;
+          gain = computeMobilePointerGain(0.0);
+        }
+      } else {
+        _smoothedSpeed = 0.0;
+        gain = computeMobilePointerGain(0.0);
+      }
+    }
+    final factor = gain / scale;
+    return Offset(screenDelta.dx * factor, screenDelta.dy * factor);
+  }
+}
+
+/// Coalesces in-flight async cursor moves so high-frequency touch input
+/// (60-120Hz) never queues stale intermediate coordinates over FFI/network,
+/// while deduplicating identical rounded remote pixels and flushing cleanly
+/// before clicks or button state changes.
+class PointerMoveCoalescer {
+  PointerMoveCoalescer(this._dispatch);
+
+  final Future<void> Function(int x, int y) _dispatch;
+
+  bool _inFlight = false;
+  bool _pendingForce = false;
+  int? _pendingX;
+  int? _pendingY;
+  int? _lastSentX;
+  int? _lastSentY;
+  Future<void>? _activeFuture;
+
+  void reset() {
+    _pendingForce = false;
+    _pendingX = null;
+    _pendingY = null;
+    _lastSentX = null;
+    _lastSentY = null;
+  }
+
+  Future<void> send(double x, double y, {bool force = false}) {
+    final rx = x.round();
+    final ry = y.round();
+    if (!force &&
+        !_inFlight &&
+        _pendingX == null &&
+        _lastSentX == rx &&
+        _lastSentY == ry) {
+      return Future.value();
+    }
+    _pendingX = rx;
+    _pendingY = ry;
+    if (force) _pendingForce = true;
+    if (_inFlight) {
+      return _activeFuture ?? Future.value();
+    }
+    return _drain();
+  }
+
+  Future<void> flush() async {
+    while (_activeFuture != null) {
+      await _activeFuture;
+    }
+  }
+
+  Future<void> _drain() async {
+    _inFlight = true;
+    final completer = Completer<void>();
+    _activeFuture = completer.future;
+    try {
+      while (_pendingX != null && _pendingY != null) {
+        final x = _pendingX!;
+        final y = _pendingY!;
+        final force = _pendingForce;
+        _pendingX = null;
+        _pendingY = null;
+        _pendingForce = false;
+        if (!force && _lastSentX == x && _lastSentY == y) {
+          continue;
+        }
+        _lastSentX = x;
+        _lastSentY = y;
+        await _dispatch(x, y);
+      }
+    } finally {
+      _inFlight = false;
+      _activeFuture = null;
+      completer.complete();
+    }
+  }
 }

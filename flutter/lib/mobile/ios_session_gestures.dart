@@ -22,7 +22,9 @@ class IosSessionScaleGestureRecognizer extends ScaleGestureRecognizer {
   int _maximumContacts = 0;
   int _pairSamples = 0;
   Duration _downTime = Duration.zero;
+  Duration _lastTimeStamp = Duration.zero;
   bool? _held;
+  bool _singleDragStarted = false;
   Offset _origin = Offset.zero;
   Offset _previousCenter = Offset.zero;
   double _initialSpan = 0;
@@ -31,6 +33,7 @@ class IosSessionScaleGestureRecognizer extends ScaleGestureRecognizer {
 
   @override
   void handleEvent(PointerEvent event) {
+    _lastTimeStamp = event.timeStamp;
     if (event is PointerDownEvent) {
       _positions[event.pointer] = event.localPosition;
       if (_positions.length > _maximumContacts) {
@@ -39,6 +42,7 @@ class IosSessionScaleGestureRecognizer extends ScaleGestureRecognizer {
           _origin = _previousCenter = event.localPosition;
           _downTime = event.timeStamp;
           _held = null;
+          _singleDragStarted = false;
         } else if (_maximumContacts == 2) {
           final a = _positions.values.first;
           final b = _positions.values.last;
@@ -63,7 +67,10 @@ class IosSessionScaleGestureRecognizer extends ScaleGestureRecognizer {
       }
     } else if (event is PointerUpEvent || event is PointerCancelEvent) {
       _positions.remove(event.pointer);
-      if (_positions.isEmpty) _maximumContacts = 0;
+      if (_positions.isEmpty) {
+        _maximumContacts = 0;
+        _singleDragStarted = false;
+      }
     }
     super.handleEvent(event);
   }
@@ -73,21 +80,36 @@ class IosSessionScaleGestureRecognizer extends ScaleGestureRecognizer {
     super.didStopTrackingLastPointer(pointer);
     _positions.clear();
     _maximumContacts = 0;
+    _singleDragStarted = false;
   }
 
   void _update(ScaleUpdateDetails details) {
     if (_positions.length != _maximumContacts) return;
     if (_maximumContacts != 2) {
+      final Offset delta;
+      if (_maximumContacts == 1) {
+        if (!_singleDragStarted) {
+          _singleDragStarted = true;
+          // Use the frame's incremental delta on entry instead of jumping by
+          // the entire kTouchSlop distance accumulated before arena acceptance.
+          delta = details.focalPointDelta;
+        } else {
+          delta = details.localFocalPoint - _previousCenter;
+        }
+      } else {
+        delta = details.focalPointDelta;
+      }
       final update = DragUpdateDetails(
+        sourceTimeStamp: _lastTimeStamp,
         globalPosition: details.focalPoint,
         localPosition: details.localFocalPoint,
-        delta: _maximumContacts == 1
-            ? details.localFocalPoint - _previousCenter
-            : details.focalPointDelta,
+        delta: delta,
       );
       _previousCenter = details.localFocalPoint;
       if (_maximumContacts == 1) {
-        onSingleDrag?.call(_origin, update, _held == true);
+        if (delta != Offset.zero) {
+          onSingleDrag?.call(_origin, update, _held == true);
+        }
       }
       if (_maximumContacts == 3) onThreeFingerDrag?.call(update);
       return;
