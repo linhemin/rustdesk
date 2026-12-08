@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RustDesk · Remote desktop</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <script src="/viewer.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>RustDesk</h1>
+      <p id="status" role="status">Connecting to this device…</p>
+      <button id="disconnect" type="button" hidden>Disconnect</button>
+    </header>
+    <p id="insecure" hidden>This HTTP connection is unencrypted.</p>
+    <section id="login" aria-label="Connection" hidden>
+      <form id="password-form">
+        <label for="password">Device password</label>
+        <div class="actions">
+          <input id="password" type="password" maxlength="256" autocomplete="off" required>
+          <button type="submit">Connect</button>
+        </div>
+      </form>
+      <button id="approval" type="button">Request approval</button>
+    </section>
+    <form id="two-factor" hidden>
+      <label for="code">Verification code</label>
+      <div class="actions">
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+        <button type="submit">Verify</button>
+      </div>
+    </form>
+    <canvas id="desktop" tabindex="0" aria-label="Remote desktop" hidden></canvas>
+  </main>
+</body>
+</html>

@@ -5,6 +5,11 @@
 
 pub use hbb_common::config::keys::*;
 
+pub const OPTION_WEB_ACCESS_MODE: &str = "web-access-mode";
+pub const OPTION_WEB_ACCESS_BIND: &str = "web-access-bind";
+pub const OPTION_WEB_ACCESS_CERT: &str = "web-access-cert";
+pub const OPTION_WEB_ACCESS_KEY: &str = "web-access-key";
+pub const OPTION_WEB_ACCESS_CERT_NAMES: &str = "web-access-cert-names";
 pub const OPTION_VIEW_ONLY: &str = "view_only";
 pub const OPTION_RELAY_SERVERS: &str = "relay-servers";
 pub const OPTION_SHOW_MONITORS_TOOLBAR: &str = "show_monitors_toolbar";

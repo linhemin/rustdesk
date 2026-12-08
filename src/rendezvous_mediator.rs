@@ -298,6 +298,8 @@ impl RendezvousMediator {
         }
         check_zombie();
         let server = new_server();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        tokio::spawn(crate::web_access::run(server.clone()));
         if config::option2bool("stop-service", &Config::get_option("stop-service")) {
             crate::test_rendezvous_server();
         }

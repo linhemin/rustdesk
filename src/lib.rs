@@ -26,6 +26,8 @@ mod shared_tunnel;
 mod p2p;
 #[cfg(not(any(target_os = "ios")))]
 mod rendezvous_mediator;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod web_access;
 #[cfg(not(any(target_os = "ios")))]
 pub use self::rendezvous_mediator::*;
 /// cbindgen:ignore
