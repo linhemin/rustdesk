@@ -2274,6 +2274,10 @@ class _DisplayMenuState extends State<_DisplayMenu> {
           child: Text(translate('Video settings')),
           onPressed: () => customImageQualityDialog(ffi.sessionId, id, ffi),
         ),
+        if (isWindows &&
+            ffi.connType == ConnType.defaultConn &&
+            pi.features.videoExperiments)
+          videoExperiments(),
         if (ffi.connType == ConnType.defaultConn)
           _ResolutionsMenu(
             id: widget.id,
@@ -2537,6 +2541,30 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                       ffi: ffi))
                   .toList());
         });
+  }
+
+  Widget videoExperiments() {
+    return _SubmenuButton(
+      ffi: ffi,
+      child: Text(translate('Video experiments')),
+      menuChildren: [
+        videoExperimentToggle(kOptionRealtimeVp9, 'Faster VP9 with Auto codec'),
+      ],
+    );
+  }
+
+  Widget videoExperimentToggle(String option, String label) {
+    return futureBuilder(
+      future:
+          bind.sessionGetToggleOption(sessionId: ffi.sessionId, arg: option),
+      hasData: (value) => CkbMenuButton(
+        ffi: ffi,
+        value: value == true,
+        child: Text(translate(label)),
+        onChanged: (_) =>
+            bind.sessionToggleOption(sessionId: ffi.sessionId, value: option),
+      ),
+    );
   }
 
   cursorToggles() {

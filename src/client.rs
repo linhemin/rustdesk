@@ -3868,6 +3868,9 @@ impl LoginConfigHandler {
     // `toggle_option()` is only called in a session.
     // Custom client advanced settings will not effect this function.
     pub fn toggle_option(&mut self, name: String) -> Option<Message> {
+        if name == keys::OPTION_REALTIME_VP9 {
+            return self.toggle_video_experiment(name);
+        }
         let mut option = OptionMessage::default();
         let mut config = self.load_config();
         if name == "show-remote-cursor" {
@@ -4029,6 +4032,18 @@ impl LoginConfigHandler {
         Some(msg_out)
     }
 
+    fn toggle_video_experiment(&mut self, name: String) -> Option<Message> {
+        if !cfg!(windows)
+            || self.conn_type != ConnType::DEFAULT_CONN
+            || !self.features.as_ref().is_some_and(|f| f.video_experiments)
+        {
+            return None;
+        }
+        let enabled = !self.get_toggle_option(&name);
+        self.set_option(name, if enabled { "Y" } else { "" }.to_owned());
+        Some(self.update_supported_decodings())
+    }
+
     /// Get [`PeerConfig`] of the current [`LoginConfigHandler`].
     ///
     /// # Arguments
@@ -4131,6 +4146,9 @@ impl LoginConfigHandler {
         let encoder_backend = self.get_option(keys::OPTION_VIDEO_ENCODER_BACKEND);
         decoding.software_encoding = encoder_backend == "software";
         decoding.prefer_hardware_encoding = encoder_backend == "hardware";
+        decoding.prefer_realtime_vp9 = cfg!(windows)
+            && self.conn_type == ConnType::DEFAULT_CONN
+            && self.get_toggle_option(keys::OPTION_REALTIME_VP9);
         if !encoder_backend.is_empty() {
             use base::message_proto::supported_decoding::PreferCodec;
             if matches!(

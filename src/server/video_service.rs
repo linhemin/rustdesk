@@ -871,7 +871,12 @@ fn run(vs: VideoService) -> ResultType<()> {
             bail!("SWITCH");
         }
         let negotiated = Encoder::negotiated_encoder();
-        if (codec_format, encoder_cfg.is_software_h26x()) != negotiated {
+        if (
+            codec_format,
+            encoder_cfg.is_software_h26x(),
+            matches!(encoder_cfg, EncoderCfg::VPXRealtime(_)),
+        ) != negotiated
+        {
             log::info!(
                 "switch due to codec changed, {:?} -> {:?}",
                 codec_format,
@@ -1268,7 +1273,8 @@ fn setup_encoder(
             last_portable_service_running,
             source,
         );
-        if matches!(&encoder_cfg, EncoderCfg::VPX(config) if config.codec == VpxVideoCodecId::VP9)
+        if matches!(&encoder_cfg, EncoderCfg::VPX(config) | EncoderCfg::VPXRealtime(config)
+            if config.codec == VpxVideoCodecId::VP9)
             && !Encoder::can_fallback_to_vp9()
         {
             bail!("No common video codec for this stream");
@@ -1314,7 +1320,7 @@ fn get_encoder_config(
     Encoder::update(scrap::codec::EncodingUpdate::Check);
     // https://www.wowza.com/community/t/the-correct-keyframe-interval-in-obs-studio/95162
     let keyframe_interval = if record { Some(240) } else { None };
-    let (negotiated_codec, _software_h26x) = Encoder::negotiated_encoder();
+    let (negotiated_codec, _software_h26x, realtime_vp9) = Encoder::negotiated_encoder();
     match negotiated_codec {
         CodecFormat::H264 | CodecFormat::H265 => {
             #[cfg(feature = "vram")]
@@ -1365,17 +1371,24 @@ fn get_encoder_config(
                 keyframe_interval,
             })
         }
-        format @ (CodecFormat::VP8 | CodecFormat::VP9) => EncoderCfg::VPX(VpxEncoderConfig {
-            width: c.width as _,
-            height: c.height as _,
-            quality,
-            codec: if format == CodecFormat::VP8 {
-                VpxVideoCodecId::VP8
+        format @ (CodecFormat::VP8 | CodecFormat::VP9) => {
+            let config = VpxEncoderConfig {
+                width: c.width as _,
+                height: c.height as _,
+                quality,
+                codec: if format == CodecFormat::VP8 {
+                    VpxVideoCodecId::VP8
+                } else {
+                    VpxVideoCodecId::VP9
+                },
+                keyframe_interval,
+            };
+            if realtime_vp9 && format == CodecFormat::VP9 {
+                EncoderCfg::VPXRealtime(config)
             } else {
-                VpxVideoCodecId::VP9
-            },
-            keyframe_interval,
-        }),
+                EncoderCfg::VPX(config)
+            }
+        }
         CodecFormat::AV1 => EncoderCfg::AOM(AomEncoderConfig {
             width: c.width as _,
             height: c.height as _,

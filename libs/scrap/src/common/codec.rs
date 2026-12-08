@@ -43,7 +43,8 @@ use hbb_common::{
 
 lazy_static::lazy_static! {
     static ref PEER_DECODINGS: Arc<Mutex<HashMap<i32, SupportedDecoding>>> = Default::default();
-    static ref ENCODE_CODEC_FORMAT: Arc<Mutex<(CodecFormat, bool)>> = Arc::new(Mutex::new((CodecFormat::VP9, false)));
+    static ref ENCODE_CODEC_FORMAT: Arc<Mutex<(CodecFormat, bool, bool)>> =
+        Arc::new(Mutex::new((CodecFormat::VP9, false, false)));
     static ref THREAD_LOG_TIME: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     static ref USABLE_ENCODING: Arc<Mutex<Option<SupportedEncoding>>> = Arc::new(Mutex::new(None));
 }
@@ -53,6 +54,7 @@ pub const ENCODE_NEED_SWITCH: &'static str = "ENCODE_NEED_SWITCH";
 #[derive(Debug, Clone)]
 pub enum EncoderCfg {
     VPX(VpxEncoderConfig),
+    VPXRealtime(VpxEncoderConfig),
     AOM(AomEncoderConfig),
     #[cfg(feature = "hwcodec")]
     HWRAM(HwRamEncoderConfig),
@@ -99,7 +101,7 @@ impl BitrateModel {
 impl EncoderCfg {
     pub fn bitrate_model(&self) -> BitrateModel {
         let (width, height, _h26x): (_, _, Option<bool>) = match self {
-            Self::VPX(config) => (config.width, config.height, None),
+            Self::VPX(config) | Self::VPXRealtime(config) => (config.width, config.height, None),
             Self::AOM(config) => (config.width, config.height, None),
             #[cfg(feature = "hwcodec")]
             Self::HWRAM(config) => (
@@ -124,7 +126,7 @@ impl EncoderCfg {
 
     pub fn set_ratio(&mut self, ratio: f32) {
         match self {
-            Self::VPX(config) => config.quality = ratio,
+            Self::VPX(config) | Self::VPXRealtime(config) => config.quality = ratio,
             Self::AOM(config) => config.quality = ratio,
             #[cfg(feature = "hwcodec")]
             Self::HWRAM(config) => config.quality = ratio,
@@ -282,7 +284,7 @@ impl Encoder {
             }
         }
         match config {
-            EncoderCfg::VPX(_) => Ok(Encoder {
+            EncoderCfg::VPX(_) | EncoderCfg::VPXRealtime(_) => Ok(Encoder {
                 codec: Box::new(VpxEncoder::new(config, i444)?),
             }),
             EncoderCfg::AOM(_) => Ok(Encoder {
@@ -466,7 +468,10 @@ impl Encoder {
             }
         }
 
+        let realtime_vp9 = cfg!(target_os = "macos")
+            && use_realtime_vp9(preference, &decodings);
         let selected = match preference {
+            PreferCodec::Auto if realtime_vp9 => CodecFormat::VP9,
             PreferCodec::Software if h264_software => CodecFormat::H264,
             PreferCodec::Software if h265_software => CodecFormat::H265,
             PreferCodec::Software => software_encoding(av1_useable && av1_test, vp9_useable, vp8_useable),
@@ -495,17 +500,18 @@ impl Encoder {
             CodecFormat::H265 => !h265_hardware || preference == PreferCodec::Software,
             _ => false,
         };
-        *format = (selected, software_h26x);
+        *format = (selected, software_h26x, realtime_vp9);
         if decodings.len() > 0 {
             log::info!(
                 "usable: vp8={vp8_useable}, av1={av1_useable}, h264={h264_useable}, h265={h265_useable}",
             );
             log::info!(
-                "connection count: {}, used preference: {:?}, encoder: {:?}, software_h26x={}",
+                "connection count: {}, used preference: {:?}, encoder: {:?}, software_h26x={}, realtime_vp9={}",
                 decodings.len(),
                 preference,
                 selected,
                 software_h26x,
+                realtime_vp9,
             )
         }
     }
@@ -515,7 +521,7 @@ impl Encoder {
         Self::negotiated_encoder().0
     }
 
-    pub fn negotiated_encoder() -> (CodecFormat, bool) {
+    pub fn negotiated_encoder() -> (CodecFormat, bool, bool) {
         *ENCODE_CODEC_FORMAT.lock().unwrap()
     }
 
@@ -583,7 +589,7 @@ impl Encoder {
 
     pub fn set_fallback(config: &EncoderCfg) {
         let format = match config {
-            EncoderCfg::VPX(vpx) => match vpx.codec {
+            EncoderCfg::VPX(vpx) | EncoderCfg::VPXRealtime(vpx) => match vpx.codec {
                 VpxVideoCodecId::VP8 => CodecFormat::VP8,
                 VpxVideoCodecId::VP9 => CodecFormat::VP9,
             },
@@ -618,9 +624,10 @@ impl Encoder {
         };
         let software_h26x = config.is_software_h26x();
         let mut current = ENCODE_CODEC_FORMAT.lock().unwrap();
-        if *current != (format, software_h26x) {
+        let realtime_vp9 = matches!(config, EncoderCfg::VPXRealtime(_));
+        if *current != (format, software_h26x, realtime_vp9) {
             log::info!("codec fallback: {:?} -> {:?}, software_h26x={software_h26x}", *current, format);
-            *current = (format, software_h26x);
+            *current = (format, software_h26x, realtime_vp9);
         }
     }
 
@@ -638,7 +645,7 @@ impl Encoder {
                 && format.can_encode();
         }
         let i444_useable = match config {
-            EncoderCfg::VPX(vpx) => match vpx.codec {
+            EncoderCfg::VPX(vpx) | EncoderCfg::VPXRealtime(vpx) => match vpx.codec {
                 VpxVideoCodecId::VP8 => false,
                 VpxVideoCodecId::VP9 => decodings.iter().all(|d| d.1.i444.vp9),
             },
@@ -1207,6 +1214,19 @@ impl Decoder {
     }
 }
 
+fn use_realtime_vp9(preference: PreferCodec, peers: &HashMap<i32, SupportedDecoding>) -> bool {
+    preference == PreferCodec::Auto
+        && peers.len() == 1
+        && peers.values().any(|peer| {
+            peer.prefer.enum_value() == Ok(PreferCodec::Auto)
+                && peer.prefer_realtime_vp9
+                && peer.ability_vp9 > 0
+                && !peer.software_encoding
+                && !peer.prefer_hardware_encoding
+                && (peer.prefer_chroma != Chroma::I444.into() || peer.i444.vp9)
+        })
+}
+
 fn software_encoding(av1: bool, vp9: bool, vp8: bool) -> CodecFormat {
     if vp8 {
         let mut system = System::new();
@@ -1453,6 +1473,25 @@ fn disable_av1() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn realtime_vp9_respects_auto_and_shared_decoder_capabilities() {
+        let peer = SupportedDecoding {
+            ability_vp9: 1,
+            prefer_realtime_vp9: true,
+            ..Default::default()
+        };
+        let mut peers = HashMap::from([(1, peer.clone())]);
+        assert!(use_realtime_vp9(PreferCodec::Auto, &peers));
+        assert!(!use_realtime_vp9(PreferCodec::H265, &peers));
+        peers.insert(2, peer.clone());
+        assert!(!use_realtime_vp9(PreferCodec::Auto, &peers));
+        let unsupported = HashMap::from([(1, SupportedDecoding {
+            ability_vp9: 0,
+            ..peer
+        })]);
+        assert!(!use_realtime_vp9(PreferCodec::Auto, &unsupported));
+    }
 
     #[test]
     fn encoder_accepts_the_requested_fps_or_opens_with_its_supported_default() {

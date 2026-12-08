@@ -10,6 +10,7 @@ pub const OPTION_RELAY_SERVERS: &str = "relay-servers";
 pub const OPTION_SHOW_MONITORS_TOOLBAR: &str = "show_monitors_toolbar";
 pub const OPTION_FIXED_SCREEN_FPS: &str = "fixed-screen-fps";
 pub const OPTION_VIDEO_ENCODER_BACKEND: &str = "video-encoder-backend";
+pub const OPTION_REALTIME_VP9: &str = "experimental-realtime-vp9";
 pub const OPTION_VIDEO_DECODER_BACKEND: &str = "video-decoder-backend";
 pub const CUSTOM_BITRATE_AUTO: i32 = 2001;
 // Older hosts mask off this bit and still read the baseline percentage below it.

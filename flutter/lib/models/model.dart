@@ -1509,6 +1509,7 @@ class FfiModel with ChangeNotifier {
       _pi.features.fixedScreenFps = features['fixed_screen_fps'] == true;
       _pi.features.videoBitrateLimitKbps =
           features['video_bitrate_limit_kbps'] == true;
+      _pi.features.videoExperiments = features['video_experiments'] == true;
       if (!isCache) {
         handleResolutions(peerId, evt["resolutions"]);
       }
@@ -4788,6 +4789,7 @@ class Features {
   bool privacyMode = false;
   bool fixedScreenFps = false;
   bool videoBitrateLimitKbps = false;
+  bool videoExperiments = false;
 }
 
 const kInvalidDisplayIndex = -1;

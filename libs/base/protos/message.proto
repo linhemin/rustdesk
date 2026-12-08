@@ -111,6 +111,7 @@ message Features {
   bool port_forward_mux = 3;
   bool fixed_screen_fps = 4;
   bool video_bitrate_limit_kbps = 5;
+  bool video_experiments = 6;
 }
 
 message CodecAbility {
@@ -687,6 +688,7 @@ message SupportedDecoding {
   Chroma prefer_chroma = 8;
   bool software_encoding = 9;
   bool prefer_hardware_encoding = 10;
+  bool prefer_realtime_vp9 = 11;
 }
 
 message OptionMessage {

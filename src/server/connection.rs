@@ -2332,6 +2332,7 @@ impl Connection {
             privacy_mode: privacy_mode::is_privacy_mode_supported(),
             fixed_screen_fps: cfg!(windows) && !self.view_camera && !self.terminal,
             video_bitrate_limit_kbps: !self.terminal,
+            video_experiments: self.supports_video_experiments(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             terminal,
             ..Default::default()
@@ -3007,7 +3008,8 @@ impl Connection {
     fn update_codec_on_login(&self) {
         use scrap::codec::{Encoder, EncodingUpdate::*};
         if let Some(o) = self.lr.clone().option.as_ref() {
-            if let Some(q) = o.supported_decoding.clone().take() {
+            if let Some(mut q) = o.supported_decoding.clone().take() {
+                q.prefer_realtime_vp9 &= self.supports_video_experiments();
                 Encoder::update(Update(self.inner.id(), q));
             } else {
                 Encoder::update(NewOnlyVP9(self.inner.id()));
@@ -5385,7 +5387,8 @@ impl Connection {
                 .unwrap()
                 .user_custom_fps(self.inner.id(), o.custom_fps as _);
         }
-        if let Some(q) = o.supported_decoding.clone().take() {
+        if let Some(mut q) = o.supported_decoding.clone().take() {
+            q.prefer_realtime_vp9 &= self.supports_video_experiments();
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
         if let Ok(q) = o.lock_after_session_end.enum_value() {
@@ -6274,6 +6277,12 @@ impl Connection {
             return id.conn_type() == AuthConnType::Remote;
         }
         false
+    }
+
+    fn supports_video_experiments(&self) -> bool {
+        cfg!(target_os = "macos")
+            && self.is_authed_remote_conn()
+            && self.lr.my_platform == hbb_common::whoami::Platform::Windows.to_string()
     }
 
     #[cfg(all(windows, feature = "p2p-remote-diagnostics"))]
