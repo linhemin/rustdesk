@@ -3868,6 +3868,16 @@ impl LoginConfigHandler {
     // `toggle_option()` is only called in a session.
     // Custom client advanced settings will not effect this function.
     pub fn toggle_option(&mut self, name: String) -> Option<Message> {
+        if matches!(
+            name.as_str(),
+            keys::OPTION_REALTIME_VP9
+                | keys::OPTION_REFINE_STILL_IMAGES
+                | keys::OPTION_PRESENT_BY_FRAME_AGE
+                | keys::OPTION_REUSE_QUEUED_KEYFRAME
+                | keys::OPTION_SHORT_H265_GOP
+        ) {
+            return self.toggle_video_experiment(name);
+        }
         let mut option = OptionMessage::default();
         let mut config = self.load_config();
         if name == "show-remote-cursor" {
@@ -4029,6 +4039,47 @@ impl LoginConfigHandler {
         Some(msg_out)
     }
 
+    fn toggle_video_experiment(&mut self, name: String) -> Option<Message> {
+        let supported = self.features.as_ref().is_some_and(|features| {
+            match name.as_str() {
+                keys::OPTION_REALTIME_VP9 | keys::OPTION_REFINE_STILL_IMAGES => {
+                    features.video_experiments
+                }
+                _ => features.video_latency_experiments,
+            }
+        });
+        if !cfg!(windows) || self.conn_type != ConnType::DEFAULT_CONN || !supported {
+            return None;
+        }
+        let enabled = !self.get_toggle_option(&name);
+        let realtime_vp9 = name == keys::OPTION_REALTIME_VP9;
+        let local_only = name == keys::OPTION_PRESENT_BY_FRAME_AGE;
+        let value = if enabled {
+            BoolOption::Yes
+        } else {
+            BoolOption::No
+        };
+        let mut option = OptionMessage::new();
+        match name.as_str() {
+            keys::OPTION_REFINE_STILL_IMAGES => option.refine_still_images = value.into(),
+            keys::OPTION_REUSE_QUEUED_KEYFRAME => option.reuse_queued_keyframe = value.into(),
+            keys::OPTION_SHORT_H265_GOP => option.short_h265_gop = value.into(),
+            _ => {}
+        }
+        self.set_option(name, if enabled { "Y" } else { "" }.to_owned());
+        if realtime_vp9 {
+            return Some(self.update_supported_decodings());
+        }
+        if local_only {
+            return None;
+        }
+        let mut misc = Misc::new();
+        misc.set_option(option);
+        let mut message = Message::new();
+        message.set_misc(misc);
+        Some(message)
+    }
+
     /// Get [`PeerConfig`] of the current [`LoginConfigHandler`].
     ///
     /// # Arguments
@@ -4115,6 +4166,23 @@ impl LoginConfigHandler {
         }
         msg.fixed_screen_fps = self.fixed_screen_fps
             .map_or(0, |fps| self.fps_for_controller_display(fps));
+        if cfg!(windows) && self.conn_type == ConnType::DEFAULT_CONN {
+            for (key, field) in [
+                (
+                    keys::OPTION_REFINE_STILL_IMAGES,
+                    &mut msg.refine_still_images,
+                ),
+                (
+                    keys::OPTION_REUSE_QUEUED_KEYFRAME,
+                    &mut msg.reuse_queued_keyframe,
+                ),
+                (keys::OPTION_SHORT_H265_GOP, &mut msg.short_h265_gop),
+            ] {
+                if self.get_toggle_option(key) {
+                    *field = BoolOption::Yes.into();
+                }
+            }
+        }
         msg.supported_decoding = MessageField::some(self.get_supported_decoding());
         Some(msg)
     }
@@ -4131,6 +4199,9 @@ impl LoginConfigHandler {
         let encoder_backend = self.get_option(keys::OPTION_VIDEO_ENCODER_BACKEND);
         decoding.software_encoding = encoder_backend == "software";
         decoding.prefer_hardware_encoding = encoder_backend == "hardware";
+        decoding.prefer_realtime_vp9 = cfg!(windows)
+            && self.conn_type == ConnType::DEFAULT_CONN
+            && self.get_toggle_option(keys::OPTION_REALTIME_VP9);
         if !encoder_backend.is_empty() {
             use base::message_proto::supported_decoding::PreferCodec;
             if matches!(
@@ -4817,10 +4888,19 @@ impl LoginConfigHandler {
     }
 }
 
+#[cfg(any(windows, feature = "video-diagnostics"))]
+pub struct QueuedVideoFrame {
+    frame: VideoFrame,
+    queued_at: std::time::Instant,
+}
+
+#[cfg(not(any(windows, feature = "video-diagnostics")))]
+pub type QueuedVideoFrame = VideoFrame;
+
 /// Media data.
 pub enum MediaData {
     VideoQueue,
-    VideoFrame(Box<VideoFrame>),
+    VideoFrame(Box<QueuedVideoFrame>),
     AudioFrame(Box<AudioFrame>),
     AudioFormat(AudioFormat),
     StopAudio,
@@ -4839,12 +4919,12 @@ pub fn start_video_thread<F, T>(
     session: Session<T>,
     display: usize,
     video_receiver: mpsc::Receiver<MediaData>,
-    video_queue: Arc<RwLock<ArrayQueue<VideoFrame>>>,
+    video_queue: Arc<RwLock<ArrayQueue<QueuedVideoFrame>>>,
     fps: Arc<RwLock<Option<usize>>>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     discard_queue: Arc<RwLock<bool>>,
     decoded_counter: Arc<std::sync::atomic::AtomicUsize>,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     video_diagnostic: Arc<crate::video_diagnostics::ReceiveStats>,
     video_callback: F,
 ) where
@@ -4894,6 +4974,13 @@ pub fn start_video_thread<F, T>(
                                 continue;
                             }
                         };
+                        #[cfg(any(windows, feature = "video-diagnostics"))]
+                        let QueuedVideoFrame {
+                            frame: vf,
+                            queued_at,
+                        } = vf;
+                        #[cfg(feature = "video-diagnostics")]
+                        video_diagnostic.record_dequeue(queued_at.elapsed());
                         let display = vf.display as usize;
                         #[cfg(any(target_os = "ios", target_os = "android"))]
                         if session.lc.read().unwrap().mobile_remote_suspended {
@@ -4977,14 +5064,15 @@ pub fn start_video_thread<F, T>(
                                 ) => frames.frames.last().map(|frame| frame.pts),
                                 _ => None,
                             };
-                            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                            #[cfg(feature = "video-diagnostics")]
                             let decode_started = std::time::Instant::now();
                             #[cfg(all(windows, feature = "hwcodec"))]
                             let waiting_keyframe = handler.decoder.waiting_for_i444_keyframe();
                             let decoded = handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma);
-                            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                            #[cfg(feature = "video-diagnostics")]
                             video_diagnostic.record_decode(
                                 decode_started.elapsed().as_micros() as u64,
+                                #[cfg(windows)]
                                 handler.decoder.decoder_backend(),
                             );
                             #[cfg(all(windows, feature = "hwcodec"))]
@@ -5005,21 +5093,38 @@ pub fn start_video_thread<F, T>(
                                         }
                                         native_video_active = false;
                                     }
-                                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                                    #[cfg(feature = "video-diagnostics")]
                                     video_diagnostic.decoded.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                     let pending = video_queue.read().unwrap().len();
                                     let now = std::time::Instant::now();
-                                    let timely = freshness.show(
-                                        following_frame_was_queued,
-                                        pending,
-                                        pts,
-                                        now.saturating_duration_since(start),
-                                        now,
-                                    );
+                                    #[cfg(windows)]
+                                    let presentation_age = (pending > 0 && {
+                                        let lc = session.lc.read().unwrap();
+                                        lc.conn_type == ConnType::DEFAULT_CONN
+                                            && lc.features.as_ref().is_some_and(|features| {
+                                                features.video_latency_experiments
+                                            })
+                                            && lc.get_toggle_option(keys::OPTION_PRESENT_BY_FRAME_AGE)
+                                    })
+                                    .then(|| now.saturating_duration_since(queued_at));
+                                    #[cfg(not(windows))]
+                                    let presentation_age = None;
+                                    let timely = if let Some(age) = presentation_age {
+                                        freshness.show_by_age(pts, age, now)
+                                    } else {
+                                        freshness.show(
+                                            following_frame_was_queued,
+                                            pending,
+                                            pts,
+                                            now.saturating_duration_since(start),
+                                            now,
+                                        )
+                                    };
                                     if !presented || timely {
                                         presented = true;
-                                        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
-                                        video_diagnostic.ui_submitted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                        // This message triggered submission; buffered decoders can return an older image.
+                                        #[cfg(feature = "video-diagnostics")]
+                                        video_diagnostic.record_submit(queued_at.elapsed());
                                         video_callback(
                                             display,
                                             &mut handler.rgb,
@@ -5045,7 +5150,7 @@ pub fn start_video_thread<F, T>(
                                     );
                                 }
                                 Err(e) => {
-                                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                                    #[cfg(feature = "video-diagnostics")]
                                     video_diagnostic.decode_errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                     // This is a simple workaround.
                                     //

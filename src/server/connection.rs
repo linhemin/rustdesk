@@ -422,7 +422,9 @@ pub struct Connection {
     tx_input: std_mpsc::Sender<MessageInput>,
     // handle input messages
     video_ack_required: bool,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(target_os = "macos")]
+    refine_still_images: bool,
+    #[cfg(feature = "video-diagnostics")]
     video_diagnostics_requested: bool,
     server_audit_conn: String,
     server_audit_file: String,
@@ -681,7 +683,9 @@ impl Connection {
             show_my_cursor: false,
             tx_input,
             video_ack_required: false,
-            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+            #[cfg(target_os = "macos")]
+            refine_still_images: false,
+            #[cfg(feature = "video-diagnostics")]
             video_diagnostics_requested: false,
             server_audit_conn: "".to_owned(),
             server_audit_file: "".to_owned(),
@@ -806,7 +810,7 @@ impl Connection {
         }
 
         let mut live_direct_started = false;
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         let mut video_diagnostic = crate::video_diagnostics::SendStats::default();
         #[cfg(all(windows, feature = "windows-video-diagnostics"))]
         let mut first_keyframe_reported = false;
@@ -1244,7 +1248,7 @@ impl Connection {
                             video_service::notify_video_frame_fetched(vf.display as usize, id, Some(instant.into()));
                         }
                     }
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     let (queue_age, queue_depth, write_started) =
                         (instant.elapsed(), video_queue.len(), Instant::now());
                     #[cfg(all(windows, feature = "windows-video-diagnostics"))]
@@ -1266,7 +1270,7 @@ impl Connection {
                             sent.is_ok(), write_started.elapsed().as_millis(),
                         )));
                     }
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     if sent.is_ok() {
                         if let Some(message::Union::VideoFrame(frame)) = &value.union {
                             video_diagnostic.record(
@@ -1375,7 +1379,7 @@ impl Connection {
                         let pressure = video_queue.take_send_pressure();
                         video_service::VIDEO_QOS.lock().unwrap().observe_video_send_pressure(id, pressure);
                     }
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     {
                         video_diagnostic.discarded(video_queue.take_discarded_frames());
                         video_diagnostic.report(id, conn.video_ack_required);
@@ -1412,7 +1416,7 @@ impl Connection {
                             target_bitrate,
                             fixed_screen_fps,
                             gpu_texture_encode,
-                            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                            #[cfg(feature = "video-diagnostics")]
                             video_diagnostics: if conn.video_diagnostics_requested
                                 && conn.is_authed_remote_conn() && conn.stream.is_secured()
                             {
@@ -2332,6 +2336,8 @@ impl Connection {
             privacy_mode: privacy_mode::is_privacy_mode_supported(),
             fixed_screen_fps: cfg!(windows) && !self.view_camera && !self.terminal,
             video_bitrate_limit_kbps: !self.terminal,
+            video_experiments: self.supports_video_experiments(),
+            video_latency_experiments: self.supports_video_experiments(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             terminal,
             ..Default::default()
@@ -2717,6 +2723,8 @@ impl Connection {
         simulate: bool,
         show_cursor: bool,
     ) {
+        #[cfg(target_os = "macos")]
+        self.note_input_for_refinement();
         self.tx_input
             .send(MessageInput::Mouse(InputMouse {
                 msg,
@@ -2732,6 +2740,8 @@ impl Connection {
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_pointer(&self, msg: PointerDeviceEvent, conn_id: i32) {
+        #[cfg(target_os = "macos")]
+        self.note_input_for_refinement();
         self.tx_input
             .send(MessageInput::Pointer((msg, conn_id)))
             .ok();
@@ -2740,9 +2750,21 @@ impl Connection {
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_key(&self, msg: KeyEvent, press: bool) {
+        #[cfg(target_os = "macos")]
+        self.note_input_for_refinement();
         // to-do: if is the legacy mode, and the key is function key "LockScreen".
         // Switch to the primary display.
         self.tx_input.send(MessageInput::Key((msg, press))).ok();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn note_input_for_refinement(&self) {
+        if self.refine_still_images {
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .note_input_for_refinement(self.inner.id());
+        }
     }
 
     // Auto Login: the password and Return the client would otherwise type itself, typed only if a
@@ -3007,7 +3029,8 @@ impl Connection {
     fn update_codec_on_login(&self) {
         use scrap::codec::{Encoder, EncodingUpdate::*};
         if let Some(o) = self.lr.clone().option.as_ref() {
-            if let Some(q) = o.supported_decoding.clone().take() {
+            if let Some(mut q) = o.supported_decoding.clone().take() {
+                q.prefer_realtime_vp9 &= self.supports_video_experiments();
                 Encoder::update(Update(self.inner.id(), q));
             } else {
                 Encoder::update(NewOnlyVP9(self.inner.id()));
@@ -3439,7 +3462,7 @@ impl Connection {
             } else {
                 if let Some(tm) = self.last_test_delay {
                     self.last_test_delay = None;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     {
                         self.video_diagnostics_requested = t.request_video_diagnostics
                             && self.is_authed_remote_conn() && self.stream.is_secured();
@@ -5349,6 +5372,11 @@ impl Connection {
 
     async fn update_options(&mut self, o: &OptionMessage) {
         log::info!("Option update: {:?}", o);
+        #[cfg(target_os = "macos")]
+        self.update_still_refinement(o.refine_still_images.enum_value().ok());
+        if Self::has_video_latency_options(o) && self.supports_video_experiments() {
+            self.update_video_latency_options(o);
+        }
         if let Ok(q) = o.image_quality.enum_value() {
             let image_quality;
             if let ImageQuality::NotSet = q {
@@ -5385,7 +5413,8 @@ impl Connection {
                 .unwrap()
                 .user_custom_fps(self.inner.id(), o.custom_fps as _);
         }
-        if let Some(q) = o.supported_decoding.clone().take() {
+        if let Some(mut q) = o.supported_decoding.clone().take() {
+            q.prefer_realtime_vp9 &= self.supports_video_experiments();
             scrap::codec::Encoder::update(scrap::codec::EncodingUpdate::Update(self.inner.id(), q));
         }
         if let Ok(q) = o.lock_after_session_end.enum_value() {
@@ -6276,6 +6305,43 @@ impl Connection {
         false
     }
 
+    fn supports_video_experiments(&self) -> bool {
+        cfg!(target_os = "macos")
+            && self.is_authed_remote_conn()
+            && self.lr.my_platform == hbb_common::whoami::Platform::Windows.to_string()
+    }
+
+    fn update_video_latency_options(&self, options: &OptionMessage) {
+        if let Ok(value @ (BoolOption::Yes | BoolOption::No)) =
+            options.reuse_queued_keyframe.enum_value()
+        {
+            if let Some(queue) = self.inner.video_queue.as_ref() {
+                queue.set_reuse_queued_keyframe(value == BoolOption::Yes);
+            }
+        }
+        if let Ok(value @ (BoolOption::Yes | BoolOption::No)) =
+            options.short_h265_gop.enum_value()
+        {
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .set_short_h265_gop(self.inner.id(), value == BoolOption::Yes);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn update_still_refinement(&mut self, option: Option<BoolOption>) {
+        if let Some(option @ (BoolOption::Yes | BoolOption::No)) =
+            option.filter(|_| self.supports_video_experiments())
+        {
+            self.refine_still_images = option == BoolOption::Yes;
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .set_still_refinement(self.inner.id(), self.refine_still_images);
+        }
+    }
+
     #[cfg(all(windows, feature = "p2p-remote-diagnostics"))]
     fn receive_p2p_test_report(&mut self, report: P2pDiagnosticReport) {
         if self.is_authed_remote_conn() && self.stream.is_secured() {
@@ -6501,6 +6567,8 @@ impl Connection {
             && option.video_bitrate_limit_kbps == 0
             && option.custom_fps == 0
             && option.fixed_screen_fps == 0
+            && Self::is_bool_option_not_set(option.refine_still_images)
+            && !Self::has_video_latency_options(option)
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6646,6 +6714,8 @@ impl Connection {
 
     fn option_has_non_view_camera_login_field(option: &OptionMessage) -> bool {
         !(option.fixed_screen_fps == 0
+            && Self::is_bool_option_not_set(option.refine_still_images)
+            && !Self::has_video_latency_options(option)
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6666,6 +6736,8 @@ impl Connection {
             || option.video_bitrate_limit_kbps != 0
             || option.custom_fps != 0
             || option.fixed_screen_fps != 0
+            || !Self::is_bool_option_not_set(option.refine_still_images)
+            || Self::has_video_latency_options(option)
             || option.supported_decoding.is_some()
             || !Self::is_bool_option_not_set(option.lock_after_session_end)
             || !Self::is_bool_option_not_set(option.show_remote_cursor)
@@ -6688,6 +6760,11 @@ impl Connection {
 
     fn is_bool_option_not_set(option: hbb_common::protobuf::EnumOrUnknown<BoolOption>) -> bool {
         option.enum_value() == Ok(BoolOption::NotSet)
+    }
+
+    fn has_video_latency_options(option: &OptionMessage) -> bool {
+        !Self::is_bool_option_not_set(option.reuse_queued_keyframe)
+            || !Self::is_bool_option_not_set(option.short_h265_gop)
     }
 
     fn message_family(msg: &Message) -> &'static str {

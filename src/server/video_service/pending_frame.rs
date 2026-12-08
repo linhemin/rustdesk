@@ -3,14 +3,48 @@ use std::collections::HashSet;
 const MAX_VPX_RETRIES: usize = 100;
 const MAX_HARDWARE_DRAIN_ATTEMPTS: u8 = 10;
 
+#[cfg(any(all(target_os = "macos", feature = "hwcodec"), test))]
+fn h265_keyframe_interval(requested_fps: Option<u32>, baseline: Option<usize>) -> usize {
+    let interval = (requested_fps.unwrap_or(30).clamp(15, 120) * 2) as usize;
+    baseline.map_or(interval, |existing| existing.min(interval))
+}
+
+#[cfg(all(target_os = "macos", feature = "hwcodec"))]
+pub(super) fn open_h265_keyframe_experiment(
+    config: &mut scrap::codec::EncoderCfg,
+    requested_fps: Option<u32>,
+) -> Option<scrap::codec::Encoder> {
+    let scrap::codec::EncoderCfg::HWRAM(config) = config else {
+        return None;
+    };
+    if config.name != "hevc_videotoolbox" {
+        return None;
+    }
+    let interval = h265_keyframe_interval(requested_fps, config.keyframe_interval);
+    if config.keyframe_interval == Some(interval) {
+        return None;
+    }
+    match scrap::codec::Encoder::try_h265_with_keyframe_interval(config, interval, requested_fps) {
+        Ok(encoder) => {
+            config.keyframe_interval = Some(interval);
+            hbb_common::log::info!("H.265 keyframe experiment: interval={interval}");
+            Some(encoder)
+        }
+        Err(error) => {
+            hbb_common::log::warn!("H.265 keyframe experiment could not open: {error:#}");
+            None
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct FrameEncodeResult {
     pub(super) send_conn_ids: HashSet<i32>,
     pub(super) vpx_no_output: bool,
     pub(super) last_output_pts: Option<i64>,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     pub(super) encode_outcome: crate::video_diagnostics::EncodeOutcome,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     pub(super) encode_us: u64,
 }
 
@@ -115,5 +149,12 @@ mod tests {
         pending.on_capture(66, Some(66));
         assert!(!pending.has_pending());
         assert!(!pending.take_drain_attempt());
+    }
+
+    #[test]
+    fn shorter_h265_keyframe_interval_tracks_encoder_fps() {
+        assert_eq!(h265_keyframe_interval(Some(60), Some(240)), 120);
+        assert_eq!(h265_keyframe_interval(Some(60), Some(90)), 90);
+        assert_eq!(h265_keyframe_interval(None, None), 60);
     }
 }

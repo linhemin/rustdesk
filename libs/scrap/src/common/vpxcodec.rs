@@ -62,8 +62,9 @@ impl EncoderApi for VpxEncoder {
     where
         Self: Sized,
     {
+        let realtime = matches!(cfg, crate::codec::EncoderCfg::VPXRealtime(_));
         match cfg {
-            crate::codec::EncoderCfg::VPX(config) => {
+            crate::codec::EncoderCfg::VPX(config) | crate::codec::EncoderCfg::VPXRealtime(config) => {
                 let i = match config.codec {
                     VpxVideoCodecId::VP8 => call_vpx_ptr!(vpx_codec_vp8_cx()),
                     VpxVideoCodecId::VP9 => call_vpx_ptr!(vpx_codec_vp9_cx()),
@@ -79,6 +80,9 @@ impl EncoderApi for VpxEncoder {
                 c.g_h = config.height;
                 c.g_timebase.num = 1;
                 c.g_timebase.den = 1000; // Output timestamp precision
+                if realtime && config.codec == VpxVideoCodecId::VP9 {
+                    c.g_lag_in_frames = 0;
+                }
                 c.rc_undershoot_pct = 95;
                 // When the data buffer falls below this percentage of fullness, a dropped frame is indicated. Set the threshold to zero (0) to disable this feature.
                 // In dynamic scenes, low bitrate gets low fps while high bitrate gets high fps.
@@ -142,7 +146,8 @@ impl EncoderApi for VpxEncoder {
                     Higher numbers (7 or 8) will be lower quality but more manageable for lower latency
                     use cases and also for lower CPU power devices such as mobile.
                     */
-                    call_vpx!(vpx_codec_control_(&mut ctx, VP8E_SET_CPUUSED as _, 7,));
+                    let speed: c_int = if realtime { 8 } else { 7 };
+                    call_vpx!(vpx_codec_control_(&mut ctx, VP8E_SET_CPUUSED as _, speed,));
                     // set row level multi-threading
                     /*
                     as some people in comments and below have already commented,
@@ -621,6 +626,28 @@ unsafe impl Send for vpx_codec_ctx_t {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn realtime_vp9_encodes_immediately_for_the_standard_decoder() {
+        let mut encoder = VpxEncoder::new(
+            crate::codec::EncoderCfg::VPXRealtime(VpxEncoderConfig {
+                width: 128,
+                height: 64,
+                codec: VpxVideoCodecId::VP9,
+                quality: 4.0,
+                keyframe_interval: None,
+            }),
+            false,
+        )
+        .unwrap();
+        let mut decoder = VpxDecoder::new(VpxDecoderConfig { codec: VpxVideoCodecId::VP9 }).unwrap();
+        let pixels = vec![128; 128 * 64 * 3 / 2];
+        let packet = encoder.encode_to_message(EncodeInput::YUV(&pixels), 0).unwrap();
+        let frame = packet.vp9s().frames.first().unwrap();
+        assert!(frame.key);
+        let image = decoder.decode(&frame.data).unwrap().next().unwrap();
+        assert_eq!((image.width(), image.height()), (128, 64));
+    }
 
     #[test]
     fn vpx_capture_durations_survive_flush_and_idle() {

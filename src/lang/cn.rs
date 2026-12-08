@@ -921,5 +921,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Use as remote speaker", "作为远端扬声器"),
         ("Active sessions", "活动会话"),
         ("My devices", "我的设备"),
+        ("Video experiments", "视频实验"),
+        ("Faster VP9 with Auto codec", "自动编码时优先快速 VP9"),
+        ("Refine still images with adaptive bitrate", "自适应码率下增强静止画面"),
+        ("Prefer fresh frames when displaying", "按排队时间优先显示新帧"),
+        ("Recover from queued keyframes", "优先用队列内的关键帧恢复"),
+        ("Send H.265 keyframes more often", "缩短 H.265 关键帧间隔"),
     ].iter().cloned().collect();
 }
