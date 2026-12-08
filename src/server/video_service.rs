@@ -658,6 +658,8 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
     let requested_fps = vs.source.is_monitor().then(|| video_qos.auto_target_fps());
+    #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+    let short_h265_gop = vs.source.is_monitor() && video_qos.short_h265_gop();
     let mut quality = video_qos.ratio();
     let refine_first_image = video_qos.latest_quality() == Quality::Best;
     let record_incoming = config::option2bool(
@@ -676,6 +678,8 @@ fn run(vs: VideoService) -> ResultType<()> {
         vs.source,
         display_idx,
         requested_fps,
+        #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+        short_h265_gop,
     ) {
         Ok(result) => result,
         Err(err) => {
@@ -700,6 +704,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                 vs.source,
                 display_idx,
                 requested_fps,
+                #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+                short_h265_gop,
             )?
         }
     };
@@ -837,6 +843,17 @@ fn run(vs: VideoService) -> ResultType<()> {
             &sp.name(),
         )?;
         let fixed_pacing = fixed_pacing && vs.source.is_monitor();
+        #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+        if let EncoderCfg::HWRAM(config) = &encoder_cfg {
+            if vs.source.is_monitor()
+                && config.name == "hevc_videotoolbox"
+                && short_h265_gop != VIDEO_QOS.lock().unwrap().short_h265_gop()
+                && refresh_allowed(first_frame, encoder_warmed_up, encoder.latency_free())
+            {
+                log::info!("switch to change the H.265 keyframe interval");
+                bail!("SWITCH");
+            }
+        }
         let observe = uncapped;
         if observe_auto_bitrate != observe {
             c.take_source_updates();
@@ -1262,6 +1279,7 @@ fn setup_encoder(
     source: VideoSource,
     display_idx: usize,
     requested_fps: Option<u32>,
+    #[cfg(all(target_os = "macos", feature = "hwcodec"))] short_h265_gop: bool,
 ) -> ResultType<(
     Encoder,
     EncoderCfg,
@@ -1296,7 +1314,18 @@ fn setup_encoder(
         Encoder::set_fallback(&encoder_cfg);
         let codec_format = Encoder::negotiated_codec();
         let use_i444 = Encoder::use_i444(&encoder_cfg);
-        match Encoder::new_with_fps(encoder_cfg.clone(), use_i444, requested_fps) {
+        #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+        let experimental = if short_h265_gop {
+            pending_frame::open_h265_keyframe_experiment(&mut encoder_cfg, requested_fps)
+        } else {
+            None
+        };
+        #[cfg(not(all(target_os = "macos", feature = "hwcodec")))]
+        let experimental = None;
+        match experimental.map_or_else(
+            || Encoder::new_with_fps(encoder_cfg.clone(), use_i444, requested_fps),
+            Ok,
+        ) {
             Ok(encoder) => {
                 let recorder = get_recorder(record_incoming, display_idx, source == VideoSource::Camera);
                 return Ok((encoder, encoder_cfg, codec_format, use_i444, recorder));

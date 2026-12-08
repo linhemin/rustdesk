@@ -923,5 +923,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Refine still images with adaptive bitrate", ""),
         ("Prefer fresh frames when displaying", ""),
         ("Recover from queued keyframes", ""),
+        ("Send H.265 keyframes more often", ""),
     ].iter().cloned().collect();
 }

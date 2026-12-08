@@ -273,6 +273,7 @@ struct UserData {
     delivery: VecDeque<DeliverySample>,
     send_pressure: Option<Instant>,
     refine_still_images: bool,
+    short_h265_gop: bool,
     last_input_for_refinement: Option<Instant>,
     probe_blocked_until: Option<Instant>,
     joined_at: Option<Instant>, // set by on_connection_open; the start-up guard's clock
@@ -1070,6 +1071,17 @@ impl VideoQoS {
             })
             && self.latest_quality() == Quality::Auto
             && self.video_path_ready(now)
+    }
+
+    pub(super) fn set_short_h265_gop(&mut self, id: i32, enabled: bool) {
+        if let Some(user) = self.users.get_mut(&id) {
+            user.short_h265_gop = enabled;
+        }
+    }
+
+    #[cfg(any(all(target_os = "macos", feature = "hwcodec"), test))]
+    pub(super) fn short_h265_gop(&self) -> bool {
+        self.users.len() == 1 && self.users.values().any(|user| user.short_h265_gop)
     }
 
     pub fn user_network_delay(&mut self, id: i32, delay: u32) {
@@ -2163,6 +2175,21 @@ mod tests {
         qos.observe_video_send_pressure(1, false);
         qos.user_video_delivery(1, 1000, 30, 1);
         assert!(!qos.still_refinement_ready());
+    }
+
+    #[test]
+    fn short_h265_gop_requires_one_opted_in_viewer() {
+        let mut qos = VideoQoS::default();
+        qos.on_connection_open(1);
+        assert!(!qos.short_h265_gop());
+        qos.set_short_h265_gop(1, true);
+        assert!(qos.short_h265_gop());
+        qos.on_connection_open(2);
+        assert!(!qos.short_h265_gop());
+        qos.on_connection_close(2);
+        assert!(qos.short_h265_gop());
+        qos.set_short_h265_gop(1, false);
+        assert!(!qos.short_h265_gop());
     }
 
     #[test]

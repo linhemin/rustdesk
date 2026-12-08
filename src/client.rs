@@ -3874,6 +3874,7 @@ impl LoginConfigHandler {
                 | keys::OPTION_REFINE_STILL_IMAGES
                 | keys::OPTION_PRESENT_BY_FRAME_AGE
                 | keys::OPTION_REUSE_QUEUED_KEYFRAME
+                | keys::OPTION_SHORT_H265_GOP
         ) {
             return self.toggle_video_experiment(name);
         }
@@ -4062,6 +4063,7 @@ impl LoginConfigHandler {
         match name.as_str() {
             keys::OPTION_REFINE_STILL_IMAGES => option.refine_still_images = value.into(),
             keys::OPTION_REUSE_QUEUED_KEYFRAME => option.reuse_queued_keyframe = value.into(),
+            keys::OPTION_SHORT_H265_GOP => option.short_h265_gop = value.into(),
             _ => {}
         }
         self.set_option(name, if enabled { "Y" } else { "" }.to_owned());
@@ -4174,6 +4176,7 @@ impl LoginConfigHandler {
                     keys::OPTION_REUSE_QUEUED_KEYFRAME,
                     &mut msg.reuse_queued_keyframe,
                 ),
+                (keys::OPTION_SHORT_H265_GOP, &mut msg.short_h265_gop),
             ] {
                 if self.get_toggle_option(key) {
                     *field = BoolOption::Yes.into();

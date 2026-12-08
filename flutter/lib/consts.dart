@@ -157,6 +157,7 @@ const String kOptionRealtimeVp9 = 'experimental-realtime-vp9';
 const String kOptionRefineStillImages = 'experimental-refine-still-images';
 const String kOptionPresentByFrameAge = 'experimental-present-by-frame-age';
 const String kOptionReuseQueuedKeyframe = 'experimental-reuse-queued-keyframe';
+const String kOptionShortH265Gop = 'experimental-short-h265-gop';
 const String kOptionVideoEncoderBackend = "video-encoder-backend";
 const String kOptionVideoDecoderBackend = "video-decoder-backend";
 const String kOptionRemoteMenubarDragLeft = "remote-menubar-drag-left";

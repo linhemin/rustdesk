@@ -2556,6 +2556,8 @@ class _DisplayMenuState extends State<_DisplayMenu> {
               kOptionPresentByFrameAge, 'Prefer fresh frames when displaying'),
           videoExperimentToggle(
               kOptionReuseQueuedKeyframe, 'Recover from queued keyframes'),
+          videoExperimentToggle(
+              kOptionShortH265Gop, 'Send H.265 keyframes more often'),
         ],
       ],
     );

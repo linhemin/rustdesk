@@ -320,6 +320,23 @@ impl Encoder {
         }
     }
 
+    #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+    pub fn try_h265_with_keyframe_interval(
+        config: &HwRamEncoderConfig,
+        interval: usize,
+        requested_fps: Option<u32>,
+    ) -> ResultType<Encoder> {
+        let mut config = config.clone();
+        config.keyframe_interval = Some(interval);
+        let config = EncoderCfg::HWRAM(config);
+        let codec = open_at_requested_fps(requested_fps, DEFAULT_FPS as u32, |fps| {
+            HwRamEncoder::new_with_fps(config.clone(), fps)
+        })?;
+        Ok(Encoder {
+            codec: Box::new(codec),
+        })
+    }
+
     pub fn update(update: EncodingUpdate) {
         log::info!("update:{:?}", update);
         let mut decodings = PEER_DECODINGS.lock().unwrap();

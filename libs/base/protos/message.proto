@@ -724,6 +724,7 @@ message OptionMessage {
   uint32 video_bitrate_limit_kbps = 21;
   BoolOption refine_still_images = 22;
   BoolOption reuse_queued_keyframe = 23;
+  BoolOption short_h265_gop = 24;
 }
 
 message TestDelay {

@@ -6319,6 +6319,14 @@ impl Connection {
                 queue.set_reuse_queued_keyframe(value == BoolOption::Yes);
             }
         }
+        if let Ok(value @ (BoolOption::Yes | BoolOption::No)) =
+            options.short_h265_gop.enum_value()
+        {
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .set_short_h265_gop(self.inner.id(), value == BoolOption::Yes);
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -6756,6 +6764,7 @@ impl Connection {
 
     fn has_video_latency_options(option: &OptionMessage) -> bool {
         !Self::is_bool_option_not_set(option.reuse_queued_keyframe)
+            || !Self::is_bool_option_not_set(option.short_h265_gop)
     }
 
     fn message_family(msg: &Message) -> &'static str {
