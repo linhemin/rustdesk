@@ -112,6 +112,7 @@ message Features {
   bool fixed_screen_fps = 4;
   bool video_bitrate_limit_kbps = 5;
   bool video_experiments = 6;
+  bool video_latency_experiments = 7;
 }
 
 message CodecAbility {

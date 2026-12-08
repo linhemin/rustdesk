@@ -2337,6 +2337,7 @@ impl Connection {
             fixed_screen_fps: cfg!(windows) && !self.view_camera && !self.terminal,
             video_bitrate_limit_kbps: !self.terminal,
             video_experiments: self.supports_video_experiments(),
+            video_latency_experiments: self.supports_video_experiments(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             terminal,
             ..Default::default()

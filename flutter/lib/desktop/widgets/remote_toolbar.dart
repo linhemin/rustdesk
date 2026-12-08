@@ -2551,6 +2551,10 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         videoExperimentToggle(kOptionRealtimeVp9, 'Faster VP9 with Auto codec'),
         videoExperimentToggle(kOptionRefineStillImages,
             'Refine still images with adaptive bitrate'),
+        if (pi.features.videoLatencyExperiments) ...[
+          videoExperimentToggle(
+              kOptionPresentByFrameAge, 'Prefer fresh frames when displaying'),
+        ],
       ],
     );
   }

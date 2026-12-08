@@ -2109,7 +2109,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     #[cfg(feature = "video-diagnostics")]
                     self.video_diagnostic.record_received(data.len(), frames, depth);
                     let is_keyframe = Self::contains_key_frame(&vf);
-                    #[cfg(feature = "video-diagnostics")]
+                    #[cfg(any(windows, feature = "video-diagnostics"))]
                     let vf = client::QueuedVideoFrame {
                         frame: vf,
                         queued_at: std::time::Instant::now(),

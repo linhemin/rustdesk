@@ -3872,6 +3872,7 @@ impl LoginConfigHandler {
             name.as_str(),
             keys::OPTION_REALTIME_VP9
                 | keys::OPTION_REFINE_STILL_IMAGES
+                | keys::OPTION_PRESENT_BY_FRAME_AGE
         ) {
             return self.toggle_video_experiment(name);
         }
@@ -4037,14 +4038,20 @@ impl LoginConfigHandler {
     }
 
     fn toggle_video_experiment(&mut self, name: String) -> Option<Message> {
-        if !cfg!(windows)
-            || self.conn_type != ConnType::DEFAULT_CONN
-            || !self.features.as_ref().is_some_and(|f| f.video_experiments)
-        {
+        let supported = self.features.as_ref().is_some_and(|features| {
+            match name.as_str() {
+                keys::OPTION_REALTIME_VP9 | keys::OPTION_REFINE_STILL_IMAGES => {
+                    features.video_experiments
+                }
+                _ => features.video_latency_experiments,
+            }
+        });
+        if !cfg!(windows) || self.conn_type != ConnType::DEFAULT_CONN || !supported {
             return None;
         }
         let enabled = !self.get_toggle_option(&name);
         let realtime_vp9 = name == keys::OPTION_REALTIME_VP9;
+        let local_only = name == keys::OPTION_PRESENT_BY_FRAME_AGE;
         let value = if enabled {
             BoolOption::Yes
         } else {
@@ -4058,6 +4065,9 @@ impl LoginConfigHandler {
         self.set_option(name, if enabled { "Y" } else { "" }.to_owned());
         if realtime_vp9 {
             return Some(self.update_supported_decodings());
+        }
+        if local_only {
+            return None;
         }
         let mut misc = Misc::new();
         misc.set_option(option);
@@ -4869,13 +4879,13 @@ impl LoginConfigHandler {
     }
 }
 
-#[cfg(feature = "video-diagnostics")]
+#[cfg(any(windows, feature = "video-diagnostics"))]
 pub struct QueuedVideoFrame {
     frame: VideoFrame,
     queued_at: std::time::Instant,
 }
 
-#[cfg(not(feature = "video-diagnostics"))]
+#[cfg(not(any(windows, feature = "video-diagnostics")))]
 pub type QueuedVideoFrame = VideoFrame;
 
 /// Media data.
@@ -4955,7 +4965,7 @@ pub fn start_video_thread<F, T>(
                                 continue;
                             }
                         };
-                        #[cfg(feature = "video-diagnostics")]
+                        #[cfg(any(windows, feature = "video-diagnostics"))]
                         let QueuedVideoFrame {
                             frame: vf,
                             queued_at,
@@ -5078,13 +5088,29 @@ pub fn start_video_thread<F, T>(
                                     video_diagnostic.decoded.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                     let pending = video_queue.read().unwrap().len();
                                     let now = std::time::Instant::now();
-                                    let timely = freshness.show(
-                                        following_frame_was_queued,
-                                        pending,
-                                        pts,
-                                        now.saturating_duration_since(start),
-                                        now,
-                                    );
+                                    #[cfg(windows)]
+                                    let presentation_age = (pending > 0 && {
+                                        let lc = session.lc.read().unwrap();
+                                        lc.conn_type == ConnType::DEFAULT_CONN
+                                            && lc.features.as_ref().is_some_and(|features| {
+                                                features.video_latency_experiments
+                                            })
+                                            && lc.get_toggle_option(keys::OPTION_PRESENT_BY_FRAME_AGE)
+                                    })
+                                    .then(|| now.saturating_duration_since(queued_at));
+                                    #[cfg(not(windows))]
+                                    let presentation_age = None;
+                                    let timely = if let Some(age) = presentation_age {
+                                        freshness.show_by_age(pts, age, now)
+                                    } else {
+                                        freshness.show(
+                                            following_frame_was_queued,
+                                            pending,
+                                            pts,
+                                            now.saturating_duration_since(start),
+                                            now,
+                                        )
+                                    };
                                     if !presented || timely {
                                         presented = true;
                                         // This message triggered submission; buffered decoders can return an older image.

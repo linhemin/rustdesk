@@ -907,6 +907,7 @@ impl InvokeUiSession for FlutterHandler {
             features.insert("fixed_screen_fps", f.fixed_screen_fps);
             features.insert("video_bitrate_limit_kbps", f.video_bitrate_limit_kbps);
             features.insert("video_experiments", f.video_experiments);
+            features.insert("video_latency_experiments", f.video_latency_experiments);
         }
         // compatible with 1.1.9
         if get_version_number(&pi.version) < get_version_number("1.2.0") {

@@ -12,6 +12,7 @@ pub const OPTION_FIXED_SCREEN_FPS: &str = "fixed-screen-fps";
 pub const OPTION_VIDEO_ENCODER_BACKEND: &str = "video-encoder-backend";
 pub const OPTION_REALTIME_VP9: &str = "experimental-realtime-vp9";
 pub const OPTION_REFINE_STILL_IMAGES: &str = "experimental-refine-still-images";
+pub const OPTION_PRESENT_BY_FRAME_AGE: &str = "experimental-present-by-frame-age";
 pub const OPTION_VIDEO_DECODER_BACKEND: &str = "video-decoder-backend";
 pub const CUSTOM_BITRATE_AUTO: i32 = 2001;
 // Older hosts mask off this bit and still read the baseline percentage below it.
