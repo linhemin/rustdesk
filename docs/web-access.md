@@ -67,3 +67,18 @@ virtual-network address on those networks. Public connections require a reachabl
 public endpoint or an inbound tunnel. With a reverse proxy, pass through the
 original Host and WebSocket upgrade headers. Prefer TCP passthrough for HTTPS so
 the device remains the TLS endpoint and the external scheme matches its origin check.
+
+## Tests
+
+Run `cargo test --locked --lib web_access::` with the project's desktop build
+dependencies. These tests exercise the HTTP/WS listener and both HTTPS/WSS
+certificate modes against the native authentication entry point.
+
+The Linux desktop test uses an isolated X11 display without a window manager. It
+starts a temporary connection-manager endpoint and exercises the native password
+and local approval paths. Run it by itself on an isolated Xvfb display:
+
+```sh
+xvfb-run -a env RUSTDESK_FORCED_DISPLAY_SERVER=x11 \
+  cargo test --locked --lib browser_session_uses_native_passwords_and_click_approval -- --ignored
+```

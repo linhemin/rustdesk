@@ -74,7 +74,22 @@ async fn browser_session_uses_native_passwords_and_click_approval() -> ResultTyp
         );
         send_login(&mut socket, Some("web-test-permanent")).await?;
         await_status(&mut socket, "connected").await?;
-        assert_jpeg(&mut socket).await?;
+        let (width, height) = assert_jpeg(&mut socket).await?;
+        socket
+            .send(Message::Text(
+                r#"{"type":"mouse","event":"move","x":0.25,"y":0.75}"#.into(),
+            ))
+            .await?;
+        let expected = (
+            (f64::from(width - 1) * 0.25).round() as i32,
+            (f64::from(height - 1) * 0.75).round() as i32,
+        );
+        timeout(Duration::from_secs(5), async {
+            while crate::get_cursor_pos() != Some(expected) {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await?;
         socket.close(None).await?;
 
         Config::set_option("approve-mode".into(), "password-click".into());
@@ -154,12 +169,12 @@ async fn await_status(socket: &mut LocalSocket, expected: &str) -> ResultType<St
     bail!("Connection closed before status {expected}")
 }
 
-async fn assert_jpeg(socket: &mut LocalSocket) -> ResultType<()> {
+async fn assert_jpeg(socket: &mut LocalSocket) -> ResultType<(u32, u32)> {
     while let Some(frame) = socket.next().await.transpose()? {
         if let Message::Binary(frame) = frame {
             let image = image::load_from_memory_with_format(&frame, image::ImageFormat::Jpeg)?;
             assert!(image.width() > 0 && image.height() > 0);
-            return Ok(());
+            return Ok((image.width(), image.height()));
         }
     }
     bail!("Connection closed before the first desktop frame")

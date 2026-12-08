@@ -20,8 +20,10 @@ use hbb_common::{
 };
 use http_body_util::Full;
 use hyper::{
-    header, server::conn::http1, service::service_fn, upgrade, HeaderValue, Method, Request,
-    Response, StatusCode,
+    header::{self, HeaderValue},
+    server::conn::http1,
+    service::service_fn,
+    upgrade, Method, Request, Response, StatusCode,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rcgen::{generate_simple_self_signed, CertifiedKey};
@@ -282,14 +284,14 @@ fn respond<B>(
         return response(StatusCode::FORBIDDEN, "", b"");
     };
     match request.uri().path() {
-        "/" | "/web" => {
+        "/" | "/web" | "/web/" => {
             let ws = if secure { "wss" } else { "ws" };
             let mut reply = response(
                 StatusCode::OK,
                 "text/html; charset=utf-8",
                 include_bytes!("viewer.html"),
             );
-            let policy = format!("default-src 'none'; script-src 'self'; style-src 'self'; connect-src {ws}://{host}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+            let policy = format!("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' {ws}://{host}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
             if let Ok(policy) = HeaderValue::from_str(&policy) {
                 reply
                     .headers_mut()

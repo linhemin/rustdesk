@@ -143,7 +143,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
                             }
                             Command::TwoFactor { code } if waiting_for_2fa && code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) => {
                                 let mut message = Message::new();
-                                message.set_auth2fa(Auth2FA { code, ..Default::default() });
+                                message.set_auth_2fa(Auth2FA { code, ..Default::default() });
                                 native.send(&message).await?;
                             }
                             Command::Mouse { event, button, x, y } => {
@@ -201,7 +201,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
                             };
                             send_status(socket, status, &error).await?;
                         }
-                        None => {}
+                        _ => {}
                     },
                     Some(message::Union::VideoFrame(frame)) if desktop.is_some() => {
                         video_tx.send(frame).await.map_err(|_| anyhow!("Desktop video decoder closed"))?;
