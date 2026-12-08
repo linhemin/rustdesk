@@ -723,6 +723,7 @@ message OptionMessage {
   int32 fixed_screen_fps = 20;
   uint32 video_bitrate_limit_kbps = 21;
   BoolOption refine_still_images = 22;
+  BoolOption reuse_queued_keyframe = 23;
 }
 
 message TestDelay {

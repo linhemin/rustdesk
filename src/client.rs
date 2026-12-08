@@ -3873,6 +3873,7 @@ impl LoginConfigHandler {
             keys::OPTION_REALTIME_VP9
                 | keys::OPTION_REFINE_STILL_IMAGES
                 | keys::OPTION_PRESENT_BY_FRAME_AGE
+                | keys::OPTION_REUSE_QUEUED_KEYFRAME
         ) {
             return self.toggle_video_experiment(name);
         }
@@ -4060,6 +4061,7 @@ impl LoginConfigHandler {
         let mut option = OptionMessage::new();
         match name.as_str() {
             keys::OPTION_REFINE_STILL_IMAGES => option.refine_still_images = value.into(),
+            keys::OPTION_REUSE_QUEUED_KEYFRAME => option.reuse_queued_keyframe = value.into(),
             _ => {}
         }
         self.set_option(name, if enabled { "Y" } else { "" }.to_owned());
@@ -4167,6 +4169,10 @@ impl LoginConfigHandler {
                 (
                     keys::OPTION_REFINE_STILL_IMAGES,
                     &mut msg.refine_still_images,
+                ),
+                (
+                    keys::OPTION_REUSE_QUEUED_KEYFRAME,
+                    &mut msg.reuse_queued_keyframe,
                 ),
             ] {
                 if self.get_toggle_option(key) {

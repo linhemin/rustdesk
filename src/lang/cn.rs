@@ -925,5 +925,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Faster VP9 with Auto codec", "自动编码时优先快速 VP9"),
         ("Refine still images with adaptive bitrate", "自适应码率下增强静止画面"),
         ("Prefer fresh frames when displaying", "按排队时间优先显示新帧"),
+        ("Recover from queued keyframes", "优先用队列内的关键帧恢复"),
     ].iter().cloned().collect();
 }

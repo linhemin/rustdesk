@@ -5374,6 +5374,9 @@ impl Connection {
         log::info!("Option update: {:?}", o);
         #[cfg(target_os = "macos")]
         self.update_still_refinement(o.refine_still_images.enum_value().ok());
+        if Self::has_video_latency_options(o) && self.supports_video_experiments() {
+            self.update_video_latency_options(o);
+        }
         if let Ok(q) = o.image_quality.enum_value() {
             let image_quality;
             if let ImageQuality::NotSet = q {
@@ -6308,6 +6311,16 @@ impl Connection {
             && self.lr.my_platform == hbb_common::whoami::Platform::Windows.to_string()
     }
 
+    fn update_video_latency_options(&self, options: &OptionMessage) {
+        if let Ok(value @ (BoolOption::Yes | BoolOption::No)) =
+            options.reuse_queued_keyframe.enum_value()
+        {
+            if let Some(queue) = self.inner.video_queue.as_ref() {
+                queue.set_reuse_queued_keyframe(value == BoolOption::Yes);
+            }
+        }
+    }
+
     #[cfg(target_os = "macos")]
     fn update_still_refinement(&mut self, option: Option<BoolOption>) {
         if let Some(option @ (BoolOption::Yes | BoolOption::No)) =
@@ -6547,6 +6560,7 @@ impl Connection {
             && option.custom_fps == 0
             && option.fixed_screen_fps == 0
             && Self::is_bool_option_not_set(option.refine_still_images)
+            && !Self::has_video_latency_options(option)
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6693,6 +6707,7 @@ impl Connection {
     fn option_has_non_view_camera_login_field(option: &OptionMessage) -> bool {
         !(option.fixed_screen_fps == 0
             && Self::is_bool_option_not_set(option.refine_still_images)
+            && !Self::has_video_latency_options(option)
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6714,6 +6729,7 @@ impl Connection {
             || option.custom_fps != 0
             || option.fixed_screen_fps != 0
             || !Self::is_bool_option_not_set(option.refine_still_images)
+            || Self::has_video_latency_options(option)
             || option.supported_decoding.is_some()
             || !Self::is_bool_option_not_set(option.lock_after_session_end)
             || !Self::is_bool_option_not_set(option.show_remote_cursor)
@@ -6736,6 +6752,10 @@ impl Connection {
 
     fn is_bool_option_not_set(option: hbb_common::protobuf::EnumOrUnknown<BoolOption>) -> bool {
         option.enum_value() == Ok(BoolOption::NotSet)
+    }
+
+    fn has_video_latency_options(option: &OptionMessage) -> bool {
+        !Self::is_bool_option_not_set(option.reuse_queued_keyframe)
     }
 
     fn message_family(msg: &Message) -> &'static str {

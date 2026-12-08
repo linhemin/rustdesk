@@ -14,6 +14,7 @@ const MAX_PENDING_FRAMES: usize = 8;
 const MAX_FRAME_AGE: Duration = Duration::from_millis(150);
 const FIRST_KEYFRAME_GRACE: Duration = Duration::from_secs(4);
 const PRESSURED_FRAME_AGE: Duration = Duration::from_millis(50);
+const REUSABLE_KEYFRAME_AGE: Duration = Duration::from_millis(70);
 
 pub(super) enum Event {
     Send(Instant, Arc<Message>),
@@ -32,6 +33,7 @@ struct Pending {
     recovery: HashMap<i32, Recovery>,
     send_pressure: bool,
     first_keyframe_sent: bool,
+    reuse_queued_keyframe: bool,
     #[cfg(feature = "video-diagnostics")]
     discarded_frames: usize,
 }
@@ -90,6 +92,10 @@ impl VideoQueue {
         std::mem::take(&mut self.pending.lock().unwrap().send_pressure)
     }
 
+    pub(super) fn set_reuse_queued_keyframe(&self, enabled: bool) {
+        self.pending.lock().unwrap().reuse_queued_keyframe = enabled;
+    }
+
     #[cfg(feature = "video-diagnostics")]
     pub(super) fn len(&self) -> usize {
         self.pending.lock().unwrap().messages.len()
@@ -122,10 +128,13 @@ impl Pending {
     }
 
     fn discard_video(&mut self, conn_id: i32) {
-        let protected = self.first_keyframe_to_keep(Instant::now());
+        let now = Instant::now();
+        let protected = self.first_keyframe_to_keep(now);
+        let reusable = self.reusable_keyframe(now);
         let mut index = 0;
         self.messages.retain(|(_, message)| {
-            let keep = Some(index) == protected;
+            let keep =
+                Some(index) == protected || reusable.is_some_and(|(start, _)| index >= start);
             index += 1;
             if keep {
                 return true;
@@ -143,6 +152,36 @@ impl Pending {
             video_service::notify_video_frame_fetched(frame.display as usize, conn_id, None);
             false
         });
+        if let Some((_, display)) = reusable {
+            self.recovery.remove(&display);
+        }
+    }
+
+    fn reusable_keyframe(&self, now: Instant) -> Option<(usize, i32)> {
+        if !self.reuse_queued_keyframe || !self.first_keyframe_sent {
+            return None;
+        }
+        let last = self.messages.back()?.1.as_ref();
+        if !last.has_video_frame() {
+            return None;
+        }
+        let last = last.video_frame();
+        let codec = scrap::CodecFormat::from(last);
+        // A control message can reset the decoder. Only preserve an unbroken video
+        // suffix for one display and codec, with room for the next queued packet.
+        self.messages
+            .iter()
+            .rev()
+            .enumerate()
+            .take(MAX_PENDING_FRAMES - 1)
+            .take_while(|(_, (at, message))| {
+                message.has_video_frame()
+                    && now.duration_since(*at) <= REUSABLE_KEYFRAME_AGE
+                    && message.video_frame().display == last.display
+                    && scrap::CodecFormat::from(message.video_frame()) == codec
+            })
+            .find(|(_, (_, message))| starts_with_keyframe(message.video_frame()))
+            .map(|(offset, _)| (self.messages.len() - 1 - offset, last.display))
     }
 
     fn next(&mut self, conn_id: i32) -> Option<Event> {
@@ -288,5 +327,45 @@ mod tests {
         tokio::time::advance(PRESSURED_FRAME_AGE).await;
         assert_sends(&queue, &other_display).await;
         assert!(queue.take_send_pressure());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stale_prefix_can_recover_from_a_recent_queued_keyframe() {
+        let queue = VideoQueue::default();
+        queue.set_reuse_queued_keyframe(true);
+        let initial = frame(0, 0, true);
+        queue.push(1, initial.clone());
+        assert_sends(&queue, &initial).await;
+        queue.push(1, frame(0, 1, false));
+        tokio::time::advance(MAX_FRAME_AGE - Duration::from_millis(20)).await;
+        let display_change = switch_display();
+        let keyframe = frame(0, 2, true);
+        let delta = frame(0, 3, false);
+        for message in [&display_change, &keyframe, &delta] {
+            queue.push(1, message.clone());
+        }
+        tokio::time::advance(Duration::from_millis(20)).await;
+        for message in [&display_change, &keyframe, &delta] {
+            assert_sends(&queue, message).await;
+        }
+        assert!(queue.take_send_pressure());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_keyframe_cannot_recover_a_suffix_across_a_display_change() {
+        let queue = VideoQueue::default();
+        queue.set_reuse_queued_keyframe(true);
+        let initial = frame(0, 0, true);
+        queue.push(1, initial.clone());
+        assert_sends(&queue, &initial).await;
+        queue.push(1, frame(0, 1, false));
+        tokio::time::advance(MAX_FRAME_AGE - Duration::from_millis(20)).await;
+        queue.push(1, frame(0, 2, true));
+        let display_change = switch_display();
+        queue.push(1, display_change.clone());
+        queue.push(1, frame(0, 3, false));
+        tokio::time::advance(Duration::from_millis(20)).await;
+        assert!(matches!(queue.recv(1).await, Event::Refresh(0)));
+        assert_sends(&queue, &display_change).await;
     }
 }

@@ -2554,6 +2554,8 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         if (pi.features.videoLatencyExperiments) ...[
           videoExperimentToggle(
               kOptionPresentByFrameAge, 'Prefer fresh frames when displaying'),
+          videoExperimentToggle(
+              kOptionReuseQueuedKeyframe, 'Recover from queued keyframes'),
         ],
       ],
     );
