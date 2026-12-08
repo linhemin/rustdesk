@@ -422,6 +422,8 @@ pub struct Connection {
     tx_input: std_mpsc::Sender<MessageInput>,
     // handle input messages
     video_ack_required: bool,
+    #[cfg(target_os = "macos")]
+    refine_still_images: bool,
     #[cfg(feature = "video-diagnostics")]
     video_diagnostics_requested: bool,
     server_audit_conn: String,
@@ -681,6 +683,8 @@ impl Connection {
             show_my_cursor: false,
             tx_input,
             video_ack_required: false,
+            #[cfg(target_os = "macos")]
+            refine_still_images: false,
             #[cfg(feature = "video-diagnostics")]
             video_diagnostics_requested: false,
             server_audit_conn: "".to_owned(),
@@ -2718,6 +2722,8 @@ impl Connection {
         simulate: bool,
         show_cursor: bool,
     ) {
+        #[cfg(target_os = "macos")]
+        self.note_input_for_refinement();
         self.tx_input
             .send(MessageInput::Mouse(InputMouse {
                 msg,
@@ -2733,6 +2739,8 @@ impl Connection {
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_pointer(&self, msg: PointerDeviceEvent, conn_id: i32) {
+        #[cfg(target_os = "macos")]
+        self.note_input_for_refinement();
         self.tx_input
             .send(MessageInput::Pointer((msg, conn_id)))
             .ok();
@@ -2741,9 +2749,21 @@ impl Connection {
     #[inline]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn input_key(&self, msg: KeyEvent, press: bool) {
+        #[cfg(target_os = "macos")]
+        self.note_input_for_refinement();
         // to-do: if is the legacy mode, and the key is function key "LockScreen".
         // Switch to the primary display.
         self.tx_input.send(MessageInput::Key((msg, press))).ok();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn note_input_for_refinement(&self) {
+        if self.refine_still_images {
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .note_input_for_refinement(self.inner.id());
+        }
     }
 
     // Auto Login: the password and Return the client would otherwise type itself, typed only if a
@@ -5351,6 +5371,8 @@ impl Connection {
 
     async fn update_options(&mut self, o: &OptionMessage) {
         log::info!("Option update: {:?}", o);
+        #[cfg(target_os = "macos")]
+        self.update_still_refinement(o.refine_still_images.enum_value().ok());
         if let Ok(q) = o.image_quality.enum_value() {
             let image_quality;
             if let ImageQuality::NotSet = q {
@@ -6285,6 +6307,19 @@ impl Connection {
             && self.lr.my_platform == hbb_common::whoami::Platform::Windows.to_string()
     }
 
+    #[cfg(target_os = "macos")]
+    fn update_still_refinement(&mut self, option: Option<BoolOption>) {
+        if let Some(option @ (BoolOption::Yes | BoolOption::No)) =
+            option.filter(|_| self.supports_video_experiments())
+        {
+            self.refine_still_images = option == BoolOption::Yes;
+            video_service::VIDEO_QOS
+                .lock()
+                .unwrap()
+                .set_still_refinement(self.inner.id(), self.refine_still_images);
+        }
+    }
+
     #[cfg(all(windows, feature = "p2p-remote-diagnostics"))]
     fn receive_p2p_test_report(&mut self, report: P2pDiagnosticReport) {
         if self.is_authed_remote_conn() && self.stream.is_secured() {
@@ -6510,6 +6545,7 @@ impl Connection {
             && option.video_bitrate_limit_kbps == 0
             && option.custom_fps == 0
             && option.fixed_screen_fps == 0
+            && Self::is_bool_option_not_set(option.refine_still_images)
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6655,6 +6691,7 @@ impl Connection {
 
     fn option_has_non_view_camera_login_field(option: &OptionMessage) -> bool {
         !(option.fixed_screen_fps == 0
+            && Self::is_bool_option_not_set(option.refine_still_images)
             && Self::is_bool_option_not_set(option.lock_after_session_end)
             && Self::is_bool_option_not_set(option.show_remote_cursor)
             && Self::is_bool_option_not_set(option.privacy_mode)
@@ -6675,6 +6712,7 @@ impl Connection {
             || option.video_bitrate_limit_kbps != 0
             || option.custom_fps != 0
             || option.fixed_screen_fps != 0
+            || !Self::is_bool_option_not_set(option.refine_still_images)
             || option.supported_decoding.is_some()
             || !Self::is_bool_option_not_set(option.lock_after_session_end)
             || !Self::is_bool_option_not_set(option.show_remote_cursor)

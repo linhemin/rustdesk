@@ -2549,6 +2549,8 @@ class _DisplayMenuState extends State<_DisplayMenu> {
       child: Text(translate('Video experiments')),
       menuChildren: [
         videoExperimentToggle(kOptionRealtimeVp9, 'Faster VP9 with Auto codec'),
+        videoExperimentToggle(kOptionRefineStillImages,
+            'Refine still images with adaptive bitrate'),
       ],
     );
   }

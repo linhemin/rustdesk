@@ -272,6 +272,8 @@ struct UserData {
     record: bool,
     delivery: VecDeque<DeliverySample>,
     send_pressure: Option<Instant>,
+    refine_still_images: bool,
+    last_input_for_refinement: Option<Instant>,
     probe_blocked_until: Option<Instant>,
     joined_at: Option<Instant>, // set by on_connection_open; the start-up guard's clock
 }
@@ -1033,6 +1035,41 @@ impl VideoQoS {
                     quality,
                     self.custom_bitrate_cap().unwrap_or(f32::MAX),
                 ))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn set_still_refinement(&mut self, id: i32, enabled: bool) {
+        if let Some(user) = self.users.get_mut(&id) {
+            user.refine_still_images = enabled;
+        }
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn note_input_for_refinement(&mut self, id: i32) {
+        let now = self.now();
+        if let Some(user) = self.users.get_mut(&id) {
+            user.last_input_for_refinement = Some(now);
+        }
+    }
+
+    pub(super) fn still_refinement_ready(&self) -> bool {
+        let now = self.now();
+        self.users.len() == 1
+            && self.displays.len() == 1
+            && self.users.values().all(|user| {
+                user.refine_still_images
+                    && user.bitrate_limit_kbps.is_none()
+                    && user.send_pressure.is_none()
+                    && user.last_input_for_refinement.is_none_or(|at| {
+                        now.saturating_duration_since(at) >= Duration::from_millis(350)
+                    })
+                    && user.delivery.back().is_some_and(|sample| {
+                        now.saturating_duration_since(sample.at) <= Duration::from_secs(3)
+                            && sample.queued == 0
+                    })
+            })
+            && self.latest_quality() == Quality::Auto
+            && self.video_path_ready(now)
     }
 
     pub fn user_network_delay(&mut self, id: i32, delay: u32) {
@@ -2104,6 +2141,28 @@ mod tests {
             qos.user_delay_response_elapsed(1, 2200);
             assert!(!qos.settled_quality_ready(Duration::from_secs(3)));
         }
+    }
+
+    #[test]
+    fn still_refinement_requires_opt_in_a_quiet_viewer_and_clear_queues() {
+        let mut qos = stable_qos();
+        qos.new_display("monitor".into());
+        qos.user_image_quality(1, CUSTOM_BITRATE_AUTO_FLAG);
+        qos.user_video_delivery(1, 1000, 30, 0);
+        assert!(!qos.still_refinement_ready());
+
+        qos.set_still_refinement(1, true);
+        assert!(qos.still_refinement_ready());
+        qos.note_input_for_refinement(1);
+        assert!(!qos.still_refinement_ready());
+        qos.advance_ms(350);
+        assert!(qos.still_refinement_ready());
+
+        qos.observe_video_send_pressure(1, true);
+        assert!(!qos.still_refinement_ready());
+        qos.observe_video_send_pressure(1, false);
+        qos.user_video_delivery(1, 1000, 30, 1);
+        assert!(!qos.still_refinement_ready());
     }
 
     #[test]

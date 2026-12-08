@@ -1046,6 +1046,7 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         match res {
             Err(ref e) if e.kind() == WouldBlock => {
+                let mut refine_once = false;
                 #[cfg(windows)]
                 if !c.is_gdi()
                     && dxgi_first_frame_expired(dxgi_first_frame_started, Instant::now())
@@ -1103,7 +1104,12 @@ fn run(vs: VideoService) -> ResultType<()> {
                     send_counter += 1;
                 } else if vs.source.is_monitor()
                     && settled_quality.waiting(now).is_some_and(|waiting| {
-                        VIDEO_QOS.lock().unwrap().settled_quality_ready(waiting)
+                        let mut qos = VIDEO_QOS.lock().unwrap();
+                        if qos.settled_quality_ready(waiting) {
+                            return true;
+                        }
+                        refine_once = cfg!(target_os = "macos") && qos.still_refinement_ready();
+                        refine_once
                     })
                 {
                     let sent = settled_quality::send(
@@ -1116,7 +1122,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         (capture_width, capture_height),
                         &mut frame_controller,
                     )?;
-                    settled_quality.on_attempt(now, sent);
+                    settled_quality.on_attempt(now, sent && !refine_once);
                     #[cfg(feature = "video-diagnostics")]
                     if sent {
                         diagnostic.settled_quality_refresh();

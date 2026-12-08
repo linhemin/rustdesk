@@ -154,6 +154,7 @@ const String kOptionI444 = "i444";
 const String kOptionSwapLeftRightMouse = "swap-left-right-mouse";
 const String kOptionCodecPreference = "codec-preference";
 const String kOptionRealtimeVp9 = 'experimental-realtime-vp9';
+const String kOptionRefineStillImages = 'experimental-refine-still-images';
 const String kOptionVideoEncoderBackend = "video-encoder-backend";
 const String kOptionVideoDecoderBackend = "video-decoder-backend";
 const String kOptionRemoteMenubarDragLeft = "remote-menubar-drag-left";

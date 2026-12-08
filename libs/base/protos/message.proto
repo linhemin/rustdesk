@@ -721,6 +721,7 @@ message OptionMessage {
   // 0 is unchanged, -1 restores automatic pacing, 15..120 locks the target.
   int32 fixed_screen_fps = 20;
   uint32 video_bitrate_limit_kbps = 21;
+  BoolOption refine_still_images = 22;
 }
 
 message TestDelay {

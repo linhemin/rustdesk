@@ -3868,7 +3868,11 @@ impl LoginConfigHandler {
     // `toggle_option()` is only called in a session.
     // Custom client advanced settings will not effect this function.
     pub fn toggle_option(&mut self, name: String) -> Option<Message> {
-        if name == keys::OPTION_REALTIME_VP9 {
+        if matches!(
+            name.as_str(),
+            keys::OPTION_REALTIME_VP9
+                | keys::OPTION_REFINE_STILL_IMAGES
+        ) {
             return self.toggle_video_experiment(name);
         }
         let mut option = OptionMessage::default();
@@ -4040,8 +4044,26 @@ impl LoginConfigHandler {
             return None;
         }
         let enabled = !self.get_toggle_option(&name);
+        let realtime_vp9 = name == keys::OPTION_REALTIME_VP9;
+        let value = if enabled {
+            BoolOption::Yes
+        } else {
+            BoolOption::No
+        };
+        let mut option = OptionMessage::new();
+        match name.as_str() {
+            keys::OPTION_REFINE_STILL_IMAGES => option.refine_still_images = value.into(),
+            _ => {}
+        }
         self.set_option(name, if enabled { "Y" } else { "" }.to_owned());
-        Some(self.update_supported_decodings())
+        if realtime_vp9 {
+            return Some(self.update_supported_decodings());
+        }
+        let mut misc = Misc::new();
+        misc.set_option(option);
+        let mut message = Message::new();
+        message.set_misc(misc);
+        Some(message)
     }
 
     /// Get [`PeerConfig`] of the current [`LoginConfigHandler`].
@@ -4130,6 +4152,18 @@ impl LoginConfigHandler {
         }
         msg.fixed_screen_fps = self.fixed_screen_fps
             .map_or(0, |fps| self.fps_for_controller_display(fps));
+        if cfg!(windows) && self.conn_type == ConnType::DEFAULT_CONN {
+            for (key, field) in [
+                (
+                    keys::OPTION_REFINE_STILL_IMAGES,
+                    &mut msg.refine_still_images,
+                ),
+            ] {
+                if self.get_toggle_option(key) {
+                    *field = BoolOption::Yes.into();
+                }
+            }
+        }
         msg.supported_decoding = MessageField::some(self.get_supported_decoding());
         Some(msg)
     }

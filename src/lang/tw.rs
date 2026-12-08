@@ -920,5 +920,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("My devices", "我的裝置"),
         ("Video experiments", "視訊實驗"),
         ("Faster VP9 with Auto codec", "自動編碼時優先快速 VP9"),
+        ("Refine still images with adaptive bitrate", "自適應位元率下增強靜止畫面"),
     ].iter().cloned().collect();
 }
