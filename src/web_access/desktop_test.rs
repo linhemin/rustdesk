@@ -11,6 +11,7 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires an isolated Linux X11 display and XDG_CONFIG_HOME"]
 async fn browser_session_uses_native_passwords_and_click_approval() -> ResultType<()> {
+    hbb_common::init_log(false, "");
     hbb_common::sodiumoxide::init().map_err(|_| hbb_common::anyhow::anyhow!("sodium init"))?;
     let directory = tempfile::tempdir()?;
     std::env::set_var("XDG_CONFIG_HOME", directory.path());
@@ -151,6 +152,14 @@ async fn send_login(socket: &mut LocalSocket, password: Option<&str>) -> ResultT
 }
 
 async fn await_status(socket: &mut LocalSocket, expected: &str) -> ResultType<String> {
+    timeout(Duration::from_secs(8), read_until_status(socket, expected))
+        .await
+        .map_err(|_| {
+            hbb_common::anyhow::anyhow!("Timed out waiting for browser status {expected}")
+        })?
+}
+
+async fn read_until_status(socket: &mut LocalSocket, expected: &str) -> ResultType<String> {
     while let Some(frame) = socket.next().await.transpose()? {
         match frame {
             Message::Text(status) => {
@@ -170,6 +179,12 @@ async fn await_status(socket: &mut LocalSocket, expected: &str) -> ResultType<St
 }
 
 async fn assert_jpeg(socket: &mut LocalSocket) -> ResultType<(u32, u32)> {
+    timeout(Duration::from_secs(8), read_first_jpeg(socket))
+        .await
+        .map_err(|_| hbb_common::anyhow::anyhow!("Timed out waiting for a desktop frame"))?
+}
+
+async fn read_first_jpeg(socket: &mut LocalSocket) -> ResultType<(u32, u32)> {
     while let Some(frame) = socket.next().await.transpose()? {
         if let Message::Binary(frame) = frame {
             let image = image::load_from_memory_with_format(&frame, image::ImageFormat::Jpeg)?;

@@ -127,7 +127,8 @@ function pointer(event, action) {
   const bounds = desktop.getBoundingClientRect();
   const x = (event.clientX - bounds.left) / bounds.width;
   const y = (event.clientY - bounds.top) / bounds.height;
-  send({ type: "mouse", event: action, button: event.button, x, y });
+  const button = action === "move" ? null : event.button;
+  send({ type: "mouse", event: action, button, x, y });
 }
 
 const buttons = new Map();

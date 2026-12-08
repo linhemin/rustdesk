@@ -76,9 +76,17 @@ certificate modes against the native authentication entry point.
 
 The Linux desktop test uses an isolated X11 display without a window manager. It
 starts a temporary connection-manager endpoint and exercises the native password
-and local approval paths. Run it by itself on an isolated Xvfb display:
+and local approval paths. From a logged-in Linux desktop, run it by itself on an
+isolated Xvfb display:
 
 ```sh
-xvfb-run -a env RUSTDESK_FORCED_DISPLAY_SERVER=x11 \
+xvfb-run -a env RUSTDESK_FORCED_DISPLAY_SERVER=x11 XDG_SESSION_TYPE=x11 \
   cargo test --locked --lib browser_session_uses_native_passwords_and_click_approval -- --ignored
 ```
+
+In an isolated container without a desktop login, RustDesk can classify a
+missing seat user as a pre-login screen and delay starting the connection
+manager. For this test, put a user-owned `getent` wrapper ahead of the system
+utility in the test process's `PATH`. Have it translate an unqualified
+`getent passwd` lookup to `/usr/bin/getent passwd "$(id -un)"` and forward
+other arguments unchanged. This simulates the logged-in user for the test.

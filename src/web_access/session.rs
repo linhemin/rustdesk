@@ -1,7 +1,7 @@
 use crate::{
     client::{
-        LOGIN_MSG_2FA_WRONG, LOGIN_MSG_NO_PASSWORD_ACCESS, LOGIN_MSG_PASSWORD_EMPTY,
-        LOGIN_MSG_PASSWORD_WRONG, REQUIRE_2FA,
+        LoginConfigHandler, LOGIN_MSG_2FA_WRONG, LOGIN_MSG_NO_PASSWORD_ACCESS,
+        LOGIN_MSG_PASSWORD_EMPTY, LOGIN_MSG_PASSWORD_WRONG, REQUIRE_2FA,
     },
     common::input::{
         MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL, MOUSE_TYPE_DOWN,
@@ -12,7 +12,8 @@ use crate::{
 use base::message_proto::{
     key_event, login_response, message, misc, option_message::BoolOption,
     supported_decoding::PreferCodec, Auth2FA, ControlKey, DisplayInfo, Hash, ImageQuality,
-    KeyEvent, LoginRequest, Message, MouseEvent, OptionMessage, SupportedDecoding, VideoFrame,
+    KeyEvent, LoginRequest, Message, Misc, MouseEvent, OptionMessage, SupportedDecoding,
+    VideoFrame,
 };
 use hbb_common::{
     anyhow::anyhow,
@@ -26,7 +27,7 @@ use hbb_common::{
         self,
         io::{AsyncRead, AsyncWrite},
         sync::{mpsc, watch},
-        time::timeout,
+        time::{sleep_until, timeout, Instant as TokioInstant},
     },
     ResultType, Stream,
 };
@@ -114,6 +115,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     let mut frames_tx = Some(frames_tx);
     let mut video_rx = Some(video_rx);
     let mut desktop = None;
+    let mut first_frame_refresh = None;
     let mut waiting_for_2fa = false;
     let mode = password_security::approve_mode();
     send_json(socket, serde_json::json!({
@@ -186,6 +188,15 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
                             waiting_for_2fa = false;
                             if let (Some(rx), Some(tx)) = (video_rx.take(), frames_tx.take()) {
                                 tokio::task::spawn_blocking(move || decode_video(rx, tx));
+                                if !info.windows_sessions.sessions.is_empty() {
+                                    let mut misc = Misc::new();
+                                    misc.set_selected_sid(info.windows_sessions.current_sid);
+                                    let mut message = Message::new();
+                                    message.set_misc(misc);
+                                    native.send(&message).await?;
+                                }
+                                // A new viewer on a static display can miss the last keyframe.
+                                first_frame_refresh = Some((TokioInstant::now() + Duration::from_secs(3), info.current_display as usize));
                             }
                             send_status(socket, "connected", "").await?;
                         }
@@ -227,9 +238,19 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
                     _ => {}
                 }
             }
+            _ = async {
+                if let Some((deadline, _)) = first_frame_refresh {
+                    sleep_until(deadline).await;
+                }
+            }, if first_frame_refresh.is_some() => {
+                if let Some((_, display)) = first_frame_refresh.take() {
+                    native.send(&LoginConfigHandler::refresh_display(display)).await?;
+                }
+            }
             Ok(()) = frames.changed(), if desktop.is_some() => {
                 let frame = frames.borrow_and_update().clone();
                 if let Some(frame) = frame {
+                    first_frame_refresh = None;
                     timeout(Duration::from_secs(10), socket.send(WsMessage::Binary(frame))).await??;
                 }
             }

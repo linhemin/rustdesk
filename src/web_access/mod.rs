@@ -235,7 +235,7 @@ async fn serve_listener(
                         ready(Ok::<_, Infallible>(respond(request, secure, &names, &upgrade_tx)))
                     });
                     let mut http = http1::Builder::new();
-                    http.timer(TokioTimer::new()).header_read_timeout(HANDSHAKE_TIMEOUT).keep_alive(false);
+                    http.timer(TokioTimer::new()).header_read_timeout(HANDSHAKE_TIMEOUT);
                     let connection = http.serve_connection(TokioIo::new(socket), handler).with_upgrades();
                     match timeout(HANDSHAKE_TIMEOUT, connection).await {
                         Ok(Ok(())) => {}
@@ -393,6 +393,9 @@ fn response(
     let mut reply = Response::new(Full::new(Bytes::from_static(body)));
     *reply.status_mut() = status;
     let headers = reply.headers_mut();
+    if status != StatusCode::SWITCHING_PROTOCOLS {
+        headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
     if !content_type.is_empty() {
         headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     }
