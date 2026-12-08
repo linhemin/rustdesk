@@ -378,9 +378,9 @@ jobs:
         if: ${{ !inputs.upload-artifact && matrix.job.arch == 'x86_64' }}
         shell: bash
         run: |
-          # The build's own features, so the tests see the code that ships.
+          # Use the build's features and exercise the opt-in Windows diagnostics.
           FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }} --print-features)
-          cargo test --locked --release --lib --features "$FEATURES"
+          cargo test --locked --release --lib --features "$FEATURES,windows-video-diagnostics"
           cargo test --locked --release --lib -p scrap --features vram dxgi::latest_frame::tests
           cargo test --locked --release --lib -p scrap --features vram dxgi::gdi::tests
           # Its Windows tests run nowhere else.
@@ -1135,10 +1135,10 @@ jobs:
       - name: Run the Rust tests
         if: ${{ !inputs.upload-artifact && matrix.job.arch == 'aarch64' }}
         run: |
-          # The build's own features, so the tests see the code that ships. MACOSX_DEPLOYMENT_TARGET
+          # Exercise the opt-in diagnostics with the build's features. MACOSX_DEPLOYMENT_TARGET
           # comes from the build step's export.
           FEATURES=$(./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }} --print-features)
-          cargo test --locked --release --lib --features "$FEATURES"
+          cargo test --locked --release --lib --features "$FEATURES,video-diagnostics"
           # Opt-in, and its macOS tests run nowhere else.
           cargo test --locked --release -p clipboard --features unix-file-copy-paste
 

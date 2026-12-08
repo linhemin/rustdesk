@@ -422,7 +422,7 @@ pub struct Connection {
     tx_input: std_mpsc::Sender<MessageInput>,
     // handle input messages
     video_ack_required: bool,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     video_diagnostics_requested: bool,
     server_audit_conn: String,
     server_audit_file: String,
@@ -681,7 +681,7 @@ impl Connection {
             show_my_cursor: false,
             tx_input,
             video_ack_required: false,
-            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+            #[cfg(feature = "video-diagnostics")]
             video_diagnostics_requested: false,
             server_audit_conn: "".to_owned(),
             server_audit_file: "".to_owned(),
@@ -806,7 +806,7 @@ impl Connection {
         }
 
         let mut live_direct_started = false;
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         let mut video_diagnostic = crate::video_diagnostics::SendStats::default();
         #[cfg(all(windows, feature = "windows-video-diagnostics"))]
         let mut first_keyframe_reported = false;
@@ -1244,7 +1244,7 @@ impl Connection {
                             video_service::notify_video_frame_fetched(vf.display as usize, id, Some(instant.into()));
                         }
                     }
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     let (queue_age, queue_depth, write_started) =
                         (instant.elapsed(), video_queue.len(), Instant::now());
                     #[cfg(all(windows, feature = "windows-video-diagnostics"))]
@@ -1266,7 +1266,7 @@ impl Connection {
                             sent.is_ok(), write_started.elapsed().as_millis(),
                         )));
                     }
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     if sent.is_ok() {
                         if let Some(message::Union::VideoFrame(frame)) = &value.union {
                             video_diagnostic.record(
@@ -1375,7 +1375,7 @@ impl Connection {
                         let pressure = video_queue.take_send_pressure();
                         video_service::VIDEO_QOS.lock().unwrap().observe_video_send_pressure(id, pressure);
                     }
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     {
                         video_diagnostic.discarded(video_queue.take_discarded_frames());
                         video_diagnostic.report(id, conn.video_ack_required);
@@ -1412,7 +1412,7 @@ impl Connection {
                             target_bitrate,
                             fixed_screen_fps,
                             gpu_texture_encode,
-                            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                            #[cfg(feature = "video-diagnostics")]
                             video_diagnostics: if conn.video_diagnostics_requested
                                 && conn.is_authed_remote_conn() && conn.stream.is_secured()
                             {
@@ -3439,7 +3439,7 @@ impl Connection {
             } else {
                 if let Some(tm) = self.last_test_delay {
                     self.last_test_delay = None;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     {
                         self.video_diagnostics_requested = t.request_video_diagnostics
                             && self.is_authed_remote_conn() && self.stream.is_secured();

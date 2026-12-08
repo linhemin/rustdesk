@@ -8,9 +8,9 @@ pub(super) struct FrameEncodeResult {
     pub(super) send_conn_ids: HashSet<i32>,
     pub(super) vpx_no_output: bool,
     pub(super) last_output_pts: Option<i64>,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     pub(super) encode_outcome: crate::video_diagnostics::EncodeOutcome,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     pub(super) encode_us: u64,
 }
 

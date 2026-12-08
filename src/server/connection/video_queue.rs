@@ -32,7 +32,7 @@ struct Pending {
     recovery: HashMap<i32, Recovery>,
     send_pressure: bool,
     first_keyframe_sent: bool,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     discarded_frames: usize,
 }
 
@@ -59,7 +59,7 @@ impl VideoQueue {
             }
             if pending.recovery.contains_key(&frame.display) {
                 if !starts_with_keyframe(frame) {
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     {
                         pending.discarded_frames += crate::video_diagnostics::frame_count(frame);
                     }
@@ -90,12 +90,12 @@ impl VideoQueue {
         std::mem::take(&mut self.pending.lock().unwrap().send_pressure)
     }
 
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     pub(super) fn len(&self) -> usize {
         self.pending.lock().unwrap().messages.len()
     }
 
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     pub(super) fn take_discarded_frames(&self) -> usize {
         std::mem::take(&mut self.pending.lock().unwrap().discarded_frames)
     }
@@ -135,7 +135,7 @@ impl Pending {
             };
             self.send_pressure = true;
             self.recovery.insert(frame.display, Recovery::NeedsRefresh);
-            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+            #[cfg(feature = "video-diagnostics")]
             {
                 self.discarded_frames += crate::video_diagnostics::frame_count(frame);
             }

@@ -19,7 +19,7 @@
 // https://slhck.info/video/2017/03/01/rate-control.html
 
 use super::{display_service::check_display_changed, service::ServiceTmpl, video_qos::VideoQoS, *};
-#[cfg(all(windows, feature = "windows-video-diagnostics"))]
+#[cfg(feature = "video-diagnostics")]
 use crate::video_diagnostics;
 #[cfg(target_os = "linux")]
 use crate::common::SimpleCallOnReturn;
@@ -736,9 +736,9 @@ fn run(vs: VideoService) -> ResultType<()> {
         .build()?;
 
     let start = time::Instant::now();
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let (mut diagnostic, mut diagnostic_since) = (video_diagnostics::CaptureStats::default(), start);
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(all(windows, feature = "video-diagnostics"))]
     {
         scrap::dxgi::take_desktop_updates();
         scrap::dxgi::take_prefetched_frames();
@@ -843,11 +843,11 @@ fn run(vs: VideoService) -> ResultType<()> {
             encode_budget = Default::default();
             observe_auto_bitrate = observe;
         }
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         if vs.source.is_monitor() && diagnostic_since.elapsed() >= Duration::from_secs(1) {
             diagnostic.report(
                 display_idx,
-                c.is_gdi(),
+                video_diagnostics::CaptureBackend::screen(c.capturer.as_ref()),
                 codec_format,
                 encoder.is_hardware(),
                 encoder.bitrate(),
@@ -924,12 +924,15 @@ fn run(vs: VideoService) -> ResultType<()> {
         } else {
             spf
         };
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
-        let (capturing_gdi, capture_started) = (c.is_gdi(), Instant::now());
+        #[cfg(feature = "video-diagnostics")]
+        let (capture_backend, capture_started) = (
+            video_diagnostics::CaptureBackend::screen(c.capturer.as_ref()),
+            Instant::now(),
+        );
         let captured = c.frame(capture_timeout);
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         diagnostic.capture(
-            capturing_gdi,
+            capture_backend,
             captured.as_ref().map(|frame| frame.valid()).map_err(|e| e.kind()),
             capture_started.elapsed(),
         );
@@ -937,6 +940,10 @@ fn run(vs: VideoService) -> ResultType<()> {
             Ok(frame) => {
                 let valid = frame.valid();
                 if valid {
+                    #[cfg(all(target_os = "macos", feature = "video-diagnostics"))]
+                    if let scrap::Frame::PixelBuffer(pixel_buffer) = &frame {
+                        diagnostic.capture_callback(pixel_buffer.capture_callback_elapsed());
+                    }
                     let screenshot_key = (vs.source, display_idx);
                     let screenshot = SCREENSHOTS.lock().unwrap().remove(&screenshot_key);
                     if let Some(mut screenshot) = screenshot {
@@ -986,10 +993,10 @@ fn run(vs: VideoService) -> ResultType<()> {
 
                     let work_started =
                         (dxgi_encode_budget || observe_auto_bitrate).then(Instant::now);
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     let convert_started = Instant::now();
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     diagnostic.conversion(convert_started.elapsed());
                     let result = handle_one_frame(
                         display_idx,
@@ -1004,7 +1011,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     diagnostic.encode.record(result.encode_outcome, result.encode_us);
                     if let Some(started) = work_started {
                         encode_budget.record(
@@ -1080,7 +1087,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     diagnostic.encode.record(result.encode_outcome, result.encode_us);
                     pending_vpx.on_retry(result.vpx_no_output);
                     pending_hardware.on_output(result.last_output_pts);
@@ -1105,7 +1112,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         &mut frame_controller,
                     )?;
                     settled_quality.on_attempt(now, sent);
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     if sent {
                         diagnostic.settled_quality_refresh();
                     }
@@ -1168,7 +1175,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                 break;
             }
         }
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         if !frame_controller.send_conn_ids.is_empty() {
             diagnostic.ack_wait(
                 wait_begin.elapsed(),
@@ -1218,7 +1225,7 @@ impl Raii {
 
 impl Drop for Raii {
     fn drop(&mut self) {
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         if self.name.starts_with(VideoSource::Monitor.service_name_prefix()) {
             video_diagnostics::clear_capture(self.display_idx);
         }
@@ -1513,12 +1520,12 @@ fn handle_one_frame(
     let mut last_output_pts = None;
     let first = *first_frame;
     *first_frame = false;
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let encode_started = Instant::now();
     let encoded = encoder.encode_to_message(frame, ms);
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let encode_us = encode_started.elapsed().as_micros() as u64;
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let encode_outcome = video_diagnostics::EncodeOutcome::from_result(&encoded);
     match encoded {
         Ok(mut vf) => {
@@ -1581,9 +1588,9 @@ fn handle_one_frame(
         send_conn_ids,
         vpx_no_output,
         last_output_pts,
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         encode_outcome,
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         encode_us,
     })
 }
