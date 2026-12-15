@@ -1,10 +1,12 @@
 #include "pch.h"
+#include <cfgmgr32.h>
 #include <devguid.h>
 #include <msiquery.h>
-#include <newdev.h>
 #include <setupapi.h>
+#include <newdev.h>
 #include <string>
 
+#pragma comment(lib, "cfgmgr32.lib")
 #pragma comment(lib, "setupapi.lib")
 #pragma comment(lib, "newdev.lib")
 
@@ -19,17 +21,18 @@ struct DeviceList {
     }
 };
 
-void LogResult(MSIHANDLE install, const wchar_t* message, DWORD error = ERROR_SUCCESS) {
+void LogResult(MSIHANDLE install, const wchar_t* message, DWORD error = ERROR_SUCCESS,
+               INSTALLMESSAGE kind = INSTALLMESSAGE_INFO) {
     MSIHANDLE record = MsiCreateRecord(2);
     if (!record) return;
     MsiRecordSetStringW(record, 0, L"VB-CABLE: [1] (Win32 [2])");
     MsiRecordSetStringW(record, 1, message);
     MsiRecordSetInteger(record, 2, static_cast<int>(error));
-    MsiProcessMessage(install, INSTALLMESSAGE_INFO, record);
+    MsiProcessMessage(install, kind, record);
     MsiCloseHandle(record);
 }
 
-DWORD FindInstalledCable(bool& installed) {
+DWORD FindInstalledCable(bool& installed, bool& started) {
     DeviceList devices{SetupDiGetClassDevsW(&GUID_DEVCLASS_MEDIA, nullptr, nullptr, DIGCF_PRESENT)};
     if (devices.handle == INVALID_HANDLE_VALUE) return GetLastError();
     SP_DEVINFO_DATA device{sizeof(device)};
@@ -39,7 +42,10 @@ DWORD FindInstalledCable(bool& installed) {
         if (SetupDiGetDeviceRegistryPropertyW(devices.handle, &device, SPDRP_SERVICE, &type,
                 reinterpret_cast<BYTE*>(service), sizeof(service), nullptr) &&
             type == REG_SZ && _wcsicmp(service, ServiceName) == 0) {
+            ULONG status = 0, problem = 0;
             installed = true;
+            started = CM_Get_DevNode_Status(&status, &problem, device.DevInst, 0) == CR_SUCCESS &&
+                (status & DN_STARTED) && !(status & DN_HAS_PROBLEM);
             return ERROR_SUCCESS;
         }
     }
@@ -49,14 +55,19 @@ DWORD FindInstalledCable(bool& installed) {
 }
 
 UINT __stdcall InstallVBCable(MSIHANDLE install) {
-    bool installed = false;
-    const DWORD detection = FindInstalledCable(installed);
+    bool installed = false, started = false;
+    const DWORD detection = FindInstalledCable(installed, started);
     if (detection != ERROR_SUCCESS) {
-        LogResult(install, L"could not check existing audio devices", detection);
+        LogResult(install, L"could not check existing audio devices", detection, INSTALLMESSAGE_ERROR);
         return ERROR_INSTALL_FAILURE;
     }
     if (installed) {
-        LogResult(install, L"existing standard device found, installation skipped");
+        if (started) {
+            LogResult(install, L"existing standard device found, installation skipped");
+        } else {
+            LogResult(install, L"existing device inactive. Check Device Manager or restart Windows before using the phone microphone.",
+                      ERROR_NOT_READY, INSTALLMESSAGE_WARNING);
+        }
         return ERROR_SUCCESS;
     }
 
@@ -77,7 +88,7 @@ UINT __stdcall InstallVBCable(MSIHANDLE install) {
         !SetupDiSetDeviceRegistryPropertyW(devices.handle, &device, SPDRP_HARDWAREID,
             reinterpret_cast<const BYTE*>(HardwareIds), sizeof(HardwareIds)) ||
         !SetupDiCallClassInstaller(DIF_REGISTERDEVICE, devices.handle, &device)) {
-        LogResult(install, L"could not register the virtual audio device", GetLastError());
+        LogResult(install, L"could not register the virtual audio device", GetLastError(), INSTALLMESSAGE_ERROR);
         return ERROR_INSTALL_FAILURE;
     }
 
@@ -88,10 +99,17 @@ UINT __stdcall InstallVBCable(MSIHANDLE install) {
         if (!SetupDiCallClassInstaller(DIF_REMOVE, devices.handle, &device)) {
             LogResult(install, L"could not remove the newly registered device", GetLastError());
         }
-        LogResult(install, L"could not install the signed driver", error);
+        LogResult(install, L"could not install the signed driver", error, INSTALLMESSAGE_ERROR);
         return ERROR_INSTALL_FAILURE;
     }
     if (reboot) MsiSetMode(install, MSIRUNMODE_REBOOTATEND, TRUE);
-    LogResult(install, L"signed standard device installed");
+    installed = started = false;
+    const DWORD result = FindInstalledCable(installed, started);
+    if (reboot || !started) {
+        LogResult(install, L"restart Windows before using the phone microphone, then check VB-CABLE in Device Manager.",
+                  result == ERROR_SUCCESS ? ERROR_SUCCESS_REBOOT_REQUIRED : result, INSTALLMESSAGE_WARNING);
+    } else {
+        LogResult(install, L"signed standard device installed and started");
+    }
     return ERROR_SUCCESS;
 }

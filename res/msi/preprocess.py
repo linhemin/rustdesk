@@ -45,6 +45,10 @@ def default_revision_version():
 def make_parser():
     parser = argparse.ArgumentParser(description="Msi preprocess script.")
     parser.add_argument(
+        "--without-vb-cable", action="store_true",
+        help="Build an MSI without the standard phone microphone driver.",
+    )
+    parser.add_argument(
         "--allow-unsigned-phone-microphone", action="store_true",
         help="Package a development microphone driver and allow app installation if Windows rejects it.",
     )
@@ -248,14 +252,12 @@ def put_app_exe_on_media2():
 def gen_pre_vars(args, dist_dir):
     driver = dist_dir / "drivers" / "RustDeskPhoneMicrophone"
     vb_cable = dist_dir / "third-party" / "VB-CABLE"
-    if vb_cable.is_dir():
-        import subprocess
-        catalog = vb_cable / "vbaudio_cable64_win10.cat"
-        for name in ("vbMmeCable64_win10.inf", "vbaudio_cable64_win10.sys"):
-            subprocess.run(
-                ["signtool", "verify", "/kp", "/c", str(catalog), str(vb_cable / name)],
-                check=True,
-            )
+    include_cable = not (args.without_vb_cable or args.conn_type == "outgoing" or driver.is_dir())
+    if include_cable:
+        from vb_cable import stage_driver
+        stage_driver(vb_cable)
+    elif vb_cable.exists():
+        raise ValueError(f"Remove the stale VB-CABLE payload from {vb_cable} before building without it")
     if args.allow_unsigned_phone_microphone:
         for suffix in ("cat", "inf", "sys"):
             member = driver / f"RustDeskPhoneMicrophone.{suffix}"
@@ -287,7 +289,7 @@ def gen_pre_vars(args, dist_dir):
             f'{indent}<?define UpgradeCode = "{upgrade_code}" ?>\n',
         ]
 
-        if vb_cable.is_dir():
+        if include_cable:
             to_insert_lines.append(f'{indent}<?define VBCable="1" ?>\n')
         if driver.is_dir():
             to_insert_lines.append(f'{indent}<?define PhoneMicrophone="1" ?>\n')
