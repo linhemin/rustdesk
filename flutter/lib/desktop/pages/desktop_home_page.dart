@@ -55,6 +55,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   var systemError = '';
   StreamSubscription? _uniLinksSubscription;
   var svcStopped = false.obs;
+  bool? _macServiceReady;
+  int _macServiceProbe = 0;
+
+  Future<void> _checkMacService() async {
+    if (!isMacOS || bind.isOutgoingOnly() || !bind.mainIsInstalled()) return;
+    final probe = ++_macServiceProbe;
+    try {
+      final ready = await macBackgroundServiceReady();
+      if (mounted && probe == _macServiceProbe && ready != _macServiceReady) {
+        setState(() => _macServiceReady = ready);
+      }
+    } catch (error) {
+      debugPrint('Could not check the macOS service: $error');
+    }
+  }
+
   var watchIsCanScreenRecording = false;
   var watchIsProcessTrust = false;
   var watchIsInputMonitoring = false;
@@ -1315,9 +1331,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       } else if (!isOutgoingOnly &&
           !svcStopped.value &&
           bind.mainIsInstalled() &&
-          !bind.mainIsInstalledDaemon(prompt: false)) {
-        return buildInstallCard("", "install_daemon_tip", "Install", () async {
-          bind.mainIsInstalledDaemon(prompt: true);
+          _macServiceReady == false) {
+        final tip = bind.mainIsInstalledDaemon(prompt: false)
+            ? "Service is not running"
+            : "install_daemon_tip";
+        return buildInstallCard("", tip, "Start service", () async {
+          await start_service(true);
+          await _checkMacService();
         });
       }
       //// Disable microphone configuration for macOS. We will request the permission when needed.
@@ -1575,6 +1595,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   void initState() {
     super.initState();
     _hardwareKeyboard.addHandler(_handleGlobalKeyEvent);
+    _checkMacService();
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();
@@ -1585,6 +1606,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       final v = await mainGetBoolOption(kOptionStopService);
       if (v != svcStopped.value) {
         svcStopped.value = v;
+        if (!v) _checkMacService();
         setState(() {});
       }
       if (watchIsCanScreenRecording) {
@@ -1764,6 +1786,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   @override
   void onWindowFocus() {
+    _checkMacService();
     if (usesWorkspaceStyle && _destination == 0) {
       _refreshActiveRemoteSessions();
     }
