@@ -57,7 +57,7 @@ pub(super) fn is_windows_cable_endpoint(name: &str) -> bool {
         Some(_) => return false,
         None => name,
     };
-    ["CABLE Input", "CABLE In 16ch", "CABLE Output"]
+    ["CABLE Input", "CABLE In 16ch", "CABLE In 16 Ch", "CABLE Output"]
         .iter()
         .any(|candidate| endpoint.eq_ignore_ascii_case(candidate))
 }
@@ -274,6 +274,7 @@ mod tests {
             "CABLE Output",
             "CABLE Input (VB-Audio Virtual Cable)",
             "CABLE In 16ch (VB-Audio Virtual Cable)",
+            "CABLE In 16 Ch (VB-Audio Virtual Cable)",
             "CABLE Output (2- VB-Audio Virtual Cable)",
         ] {
             assert!(is_windows_cable_endpoint(endpoint));
