@@ -1,0 +1,51 @@
+#!/bin/bash
+# Installer closes --server with the GUI. A successful exit leaves the agent
+# registered but idle, and the daemon may still be running the old binary.
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+[[ "$3" == / ]] || exit 0
+daemon=/Library/LaunchDaemons/com.carriez.RustDesk_service.plist
+agent=/Library/LaunchAgents/com.carriez.RustDesk_server.plist
+# Never create a new remote-access registration in an app upgrade.
+if [[ ! -f "$daemon" || ! -f "$agent" ]]; then
+    echo "RustDesk: no complete service registration, leaving startup unchanged"
+    exit 0
+fi
+
+refresh() {
+    local domain=$1 plist=$2 socket=$3 label target overrides info pid i
+    label=$(basename "$plist" .plist)
+    target="$domain/$label"
+    overrides=$(launchctl print-disabled "$domain")
+    if awk -v label="\"$label\"" '
+        $1 == label && $2 == "=>" && ($3 == "disabled" || $3 == "true") { found=1 }
+        END { exit !found }' <<< "$overrides"; then
+        echo "RustDesk: respecting disabled $target"
+        exit 0
+    fi
+    if launchctl print "$target" >/dev/null 2>&1; then
+        launchctl kickstart -k "$target"
+    else
+        launchctl bootstrap "$domain" "$plist"
+    fi
+
+    # A stale socket or a foreground instance holding it is not a ready job.
+    for ((i=0; i<20; i++)); do
+        info=$(launchctl print "$target" 2>/dev/null || true)
+        pid=$(awk '$1 == "pid" && $2 == "=" {print $3; exit}' <<< "$info")
+        if [[ "$pid" =~ ^[0-9]+$ ]] &&
+            lsof -nP -a -p "$pid" -U -Fn | grep -Fx "n$socket" >/dev/null; then
+            echo "RustDesk: $target is ready"
+            return 0
+        fi
+        sleep 1
+    done
+    echo "RustDesk: timeout waiting for $target to open $socket" >&2
+    return 1
+}
+
+refresh system "$daemon" /tmp/RustDesk-service/ipc_service
+uid=$(stat -f %u /dev/console)
+if [[ "$uid" =~ ^[1-9][0-9]*$ ]] && launchctl print "gui/$uid" >/dev/null 2>&1; then
+    refresh "gui/$uid" "$agent" "/tmp/RustDesk-$uid/ipc"
+fi

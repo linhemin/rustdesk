@@ -35,7 +35,7 @@ plutil -replace 0.BundleIsRelocatable -bool false "$work/app.plist"
 plutil -replace 0.BundleIsVersionChecked -bool true "$work/app.plist"
 plutil -replace 0.BundleOverwriteAction -string upgrade "$work/app.plist"
 pkgbuild --root "$work/root" --component-plist "$work/app.plist" --install-location /Applications \
-    --ownership recommended --identifier com.carriez.rustdesk.app --version "$version.$build" \
+    --scripts "$here/service" --ownership recommended --identifier com.carriez.rustdesk.app --version "$version.$build" \
     "$work/components/RustDesk.pkg"
 
 zip=${3:-$work/VBCable.zip}
@@ -70,6 +70,8 @@ pkgutil --expand-full "$output" "$work/test"
 codesign --verify --deep --strict "$work/test/RustDesk.pkg/Payload/RustDesk.app"
 driver="$work/test/vb-cable.pkg/Payload/Library/Audio/Plug-Ins/HAL/VBCable.driver"
 codesign --verify --deep --strict "$driver"
+test -x "$work/test/RustDesk.pkg/Scripts/postinstall"
+cmp "$here/service/postinstall" "$work/test/RustDesk.pkg/Scripts/postinstall"
 test -x "$work/test/vb-cable.pkg/Scripts/postinstall"
 test -x "$work/test/verify.pkg/Scripts/postinstall"
 cmp "$here/verify/postinstall" "$work/test/verify.pkg/Scripts/postinstall"
