@@ -1,0 +1,18 @@
+#!/bin/bash
+# Core Audio restarts in VB-Audio's postinstall. Wait for both directions.
+for attempt in {1..10}; do
+    if /usr/sbin/system_profiler SPAudioDataType -timeout 5 -xml |
+        /usr/bin/awk '
+            /<dict>/ { cable = input = output = 0 }
+            /<string>VB-Cable( \([^<]*\))?<\/string>/ { cable = 1 }
+            /<key>coreaudio_device_input<\/key>/ { getline; input = /<integer>[1-9]/ }
+            /<key>coreaudio_device_output<\/key>/ { getline; output = /<integer>[1-9]/ }
+            /<\/dict>/ && cable && input && output { found = 1 }
+            END { exit !found }
+        '; then
+        exit 0
+    fi
+    sleep 1
+done
+echo 'RustDesk: Core Audio did not enumerate VB-Cable. Restart macOS and check Audio MIDI Setup.' >&2
+exit 1
