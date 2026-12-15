@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
@@ -17,7 +18,7 @@ import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/utils/image.dart';
-import 'package:flutter_test/flutter_test.dart' hide isWindows;
+import 'package:flutter_test/flutter_test.dart' hide isLinux, isWindows;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -88,6 +89,22 @@ class _Binding extends Fake implements RustdeskImpl {
 }
 
 void main() {
+  test('phone microphone recognizes only standard VB-CABLE inputs', () {
+    const devices = [
+      'BlackHole 2ch',
+      'VB-Cable A',
+      'CABLE Input (VB-Audio Virtual Cable)',
+      'CABLE Output (Other device)',
+    ];
+    expect(AudioInput.cableInput(devices, windows: false), isNull);
+    expect(AudioInput.cableInput(devices, windows: true), isNull);
+    expect(AudioInput.cableInput([...devices, 'VB-Cable'], windows: false),
+        'VB-Cable');
+    const endpoint = 'CABLE Output (2- VB-Audio Virtual Cable)';
+    expect(AudioInput.cableInput([...devices, endpoint], windows: true),
+        endpoint);
+  });
+
   testWidgets('the iPhone device card opens the microphone for the saved peer',
       (tester) async {
     isTest = true;
@@ -278,7 +295,12 @@ void main() {
       ),
     ));
 
-    expect(find.text(isWindows ? 'CABLE Output' : 'VB-Cable'), findsOneWidget);
+    final route = isLinux
+        ? 'RustDesk-Phone-Microphone'
+        : isWindows
+            ? 'CABLE Output'
+            : 'VB-Cable';
+    expect(find.text(route), findsOneWidget);
     expect(find.text('Audio input'), findsNothing);
     final disconnect = find.text('Disconnect');
     expect(disconnect, findsOneWidget);

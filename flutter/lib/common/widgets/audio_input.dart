@@ -20,6 +20,19 @@ class AudioInput extends StatelessWidget {
       required this.isVoiceCall})
       : super(key: key);
 
+  // CPAL enumerates the recording side of VB-CABLE here, not the
+  // playback endpoint used by the server when it opens a session.
+  static String? cableInput(List<String> devices, {required bool windows}) {
+    final pattern = windows
+        ? r'^CABLE Output(?: \((?:\d+- )?VB-Audio Virtual Cable\))?$'
+        : r'^VB-Cable(?: \(.*\))?$';
+    final endpoint = RegExp(pattern, caseSensitive: false);
+    for (final device in devices) {
+      if (endpoint.hasMatch(device.trim())) return device;
+    }
+    return null;
+  }
+
   static String getDefault() {
     if (bind.mainAudioSupportLoopback()) return translate(_kSystemSound);
     return '';
@@ -69,7 +82,7 @@ class AudioInput extends StatelessWidget {
       hasData: (data) {
         String currentDevice = data['current'];
         List<String> devices = data['devices'] as List<String>;
-        if (devices.isEmpty) {
+        if (devices.isEmpty && (isVoiceCall || !(isWindows || isMacOS))) {
           return const Offstage();
         }
         return builder(devices, currentDevice, (devices) {

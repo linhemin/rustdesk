@@ -615,7 +615,16 @@ class ChatModel with ChangeNotifier {
     _voiceCallStatus.value = VoiceCallStatus.notStarted;
     if (PhoneMicrophone.owns(parent.target)) {
       PhoneMicrophone.stop(parent.target!);
-      if (reason.isNotEmpty) showToast(translate(reason));
+      if (reason == 'The RustDesk microphone driver is not installed') {
+        showToast(
+          "${translate(reason)} (VB-CABLE)\n"
+          "${translate('Remote Computer')} → ${translate('Settings')} → "
+          "${translate('Audio and recording')}",
+          timeout: const Duration(seconds: 7),
+        );
+      } else if (reason.isNotEmpty) {
+        showToast(translate(reason));
+      }
     } else if (isAndroid && _androidVoiceCallSession) {
       // We can always invoke "on_voice_call_closed"
       // no matter if the `_voiceCallStatus` was `VoiceCallStatus.notStarted` or not.

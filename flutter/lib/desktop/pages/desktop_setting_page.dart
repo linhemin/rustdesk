@@ -1376,55 +1376,66 @@ class _GeneralState extends State<_General> {
 
     Widget builder(List<String> devices, String currentDevice,
         AudioINputSetDevice setDevice) {
-      final virtualMic = devices.firstWhereOrNull((d) {
-        final lower = d.toLowerCase();
-        return lower.contains('vb-cable') ||
-            lower.contains('cable input') ||
-            lower.contains('cable output') ||
-            lower.contains('blackhole');
-      });
+      final virtualMic = AudioInput.cableInput(devices, windows: isWindows);
       final micColor = virtualMic != null
           ? WorkspaceStyle.success(context)
           : WorkspaceStyle.warning(context);
-      final child = ComboBox(
-        keys: devices,
-        values: devices,
-        initialKey: currentDevice,
-        onChanged: (key) async {
-          setDevice(key);
-          setState(() {});
-        },
-      ).marginOnly(left: _kContentHMargin);
       return _Card(title: 'Audio Input Device', children: [
-        child,
-        Padding(
-          padding: const EdgeInsets.fromLTRB(_kContentHMargin, 10, 12, 4),
-          child: Row(
-            children: [
-              Icon(
-                virtualMic != null
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.mic_none_rounded,
-                size: 16,
-                color: micColor,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
+        if (devices.isNotEmpty)
+          ComboBox(
+            keys: devices,
+            values: devices,
+            initialKey: currentDevice,
+            onChanged: (key) async {
+              setDevice(key);
+              setState(() {});
+            },
+          ).marginOnly(left: _kContentHMargin),
+        if (isWindows || isMacOS)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_kContentHMargin, 10, 12, 4),
+            child: Row(
+              children: [
+                Icon(
                   virtualMic != null
-                      ? '${translate('Audio mode')}: $virtualMic'
-                      : '${translate('Audio mode')}: ${isWindows ? 'VB-Cable (CABLE Output)' : 'VB-Cable'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: micColor),
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.mic_none_rounded,
+                  size: 16,
+                  color: micColor,
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    virtualMic != null
+                        ? "${translate('Phone microphone')} · $virtualMic"
+                        : "${translate('Phone microphone unavailable')} · VB-CABLE",
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: micColor),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    const url = 'https://vb-audio.com/Cable/';
+                    try {
+                      if (await launchUrl(Uri.parse(url))) return;
+                    } on PlatformException catch (error) {
+                      debugPrint('Could not open VB-CABLE download: $error');
+                    }
+                    showToast(url);
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: Text(translate('Download')),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.refresh, size: 18),
+                  tooltip: translate('Retry'),
+                  onPressed: () => setState(() {}),
+                ),
+              ],
+            ),
           ),
-        ),
       ]);
     }
 

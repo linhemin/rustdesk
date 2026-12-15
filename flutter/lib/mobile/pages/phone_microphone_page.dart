@@ -321,34 +321,37 @@ class _PhoneMicrophonePageState extends State<PhoneMicrophonePage> {
               const SizedBox(height: 14),
               WorkspacePanel(
                 padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  children: [
-                    SwitchListTile(
-                      title: Text(translate('Use local microphone')),
-                      subtitle: voice == VoiceCallStatus.waitingForResponse
-                          ? Text(translate('Waiting'))
-                          : null,
-                      value: micRequested,
-                      onChanged: allowed && !_changingMicrophone
-                          ? _setMicrophone
-                          : null,
-                    ),
-                    const Divider(height: 1, indent: 16, endIndent: 16),
-                    SwitchListTile(
-                      title: Text(translate('Use as remote speaker')),
-                      subtitle: ready && !playbackSupported
-                          ? Text(translate('Unsupported'))
-                          : null,
-                      value:
-                          ready && permissions['phone-audio-playing'] == true,
-                      onChanged: allowed && playbackSupported
-                          ? (enabled) => bind.sessionPeerOption(
-                              sessionId: session.sessionId,
-                              name: 'phone-audio-playback',
-                              value: enabled ? 'Y' : 'N')
-                          : null,
-                    ),
-                  ],
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        title: Text(translate('Use local microphone')),
+                        subtitle: voice == VoiceCallStatus.waitingForResponse
+                            ? Text(translate('Waiting'))
+                            : null,
+                        value: micRequested,
+                        onChanged: allowed && !_changingMicrophone
+                            ? _setMicrophone
+                            : null,
+                      ),
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                      SwitchListTile(
+                        title: Text(translate('Use as remote speaker')),
+                        subtitle: ready && !playbackSupported
+                            ? Text(translate('Unsupported'))
+                            : null,
+                        value:
+                            ready && permissions['phone-audio-playing'] == true,
+                        onChanged: allowed && playbackSupported
+                            ? (enabled) => bind.sessionPeerOption(
+                                sessionId: session.sessionId,
+                                name: 'phone-audio-playback',
+                                value: enabled ? 'Y' : 'N')
+                            : null,
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
