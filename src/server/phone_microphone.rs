@@ -1,25 +1,37 @@
+#[cfg(not(target_os = "linux"))]
 use crate::audio_resampler::{AudioResampler, AudioResamplerConfig};
 use bytes::Bytes;
+#[cfg(not(target_os = "linux"))]
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     Device, SampleFormat, Stream, StreamConfig,
 };
 use hbb_common::{
-    bail, log,
+    bail,
     tokio::{self, sync::oneshot},
     ResultType,
 };
+#[cfg(not(target_os = "linux"))]
+use hbb_common::log;
 use magnum_opus::{Channels, Decoder};
+#[cfg(not(target_os = "linux"))]
 use ringbuf::{HeapConsumer, HeapRb};
 use std::{
     io,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{sync_channel, RecvTimeoutError, SyncSender, TrySendError},
-        Arc,
+        mpsc::{sync_channel, SyncSender, TrySendError},
     },
     time::Duration,
 };
+
+#[cfg(not(target_os = "linux"))]
+use std::sync::{mpsc::RecvTimeoutError, Arc};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(super) use linux::supported;
 
 const INPUT_RATE: u32 = 48_000;
 const PACKET_FRAMES: usize = 960;
@@ -68,6 +80,14 @@ impl Sink {
         let lease = CableLease;
         let (tx, rx) = sync_channel::<Bytes>(3);
         let (ready_tx, ready_rx) = oneshot::channel();
+        #[cfg(target_os = "linux")]
+        std::thread::Builder::new()
+            .name("phone microphone".into())
+            .spawn(move || {
+                let _lease = lease;
+                linux::run(rx, ready_tx);
+            })?;
+        #[cfg(not(target_os = "linux"))]
         std::thread::Builder::new()
             .name("phone microphone".into())
             .spawn(move || {
@@ -129,6 +149,7 @@ impl Sink {
     }
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 fn is_cable_playback(name: &str, macos: bool) -> bool {
     let name = name.trim().to_ascii_lowercase();
     if macos {
@@ -139,6 +160,7 @@ fn is_cable_playback(name: &str, macos: bool) -> bool {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn open_playback() -> ResultType<(
     Stream,
     ringbuf::HeapProducer<f32>,
@@ -189,6 +211,7 @@ fn open_playback() -> ResultType<(
     Ok((stream, producer, decoder, resampler, channels, failed))
 }
 
+#[cfg(not(target_os = "linux"))]
 fn make_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device: &Device,
     config: &StreamConfig,
@@ -211,6 +234,7 @@ fn make_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     )?)
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 fn decode_packet(decoder: &mut Decoder, packet: &[u8]) -> ResultType<[f32; PACKET_FRAMES * 2]> {
     let mut samples = [0.0f32; PACKET_FRAMES * 2];
     if decoder.decode_float(packet, &mut samples, false)? != PACKET_FRAMES {

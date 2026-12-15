@@ -440,7 +440,7 @@ pub struct Connection {
     from_switch: bool,
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     phone_microphone: Option<super::phone_microphone::Sink>,
     phone_microphone_requested: bool,
     share_transport: bool,
@@ -603,6 +603,9 @@ impl Connection {
             raii::ControlPermissionsID::new(id, &control_permissions);
         let salt = Config::get_effective_permanent_password_salt();
         let hash = Hash {
+            #[cfg(target_os = "linux")]
+            phone_microphone: stream.is_secured() && super::phone_microphone::supported(),
+            #[cfg(not(target_os = "linux"))]
             phone_microphone: cfg!(any(windows, target_os = "macos")) && stream.is_secured(),
             phone_audio_playback: cfg!(any(windows, target_os = "macos")) && stream.is_secured(),
             salt,
@@ -698,7 +701,7 @@ impl Connection {
             audio_sender: None,
             voice_call_request_timestamp: None,
             voice_calling: false,
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             phone_microphone: None,
             phone_microphone_requested: false,
             share_transport: shared_accept.is_some(),
@@ -932,7 +935,7 @@ impl Connection {
                                 }
                             } else if &name == "audio" {
                                 conn.audio = enabled;
-                                #[cfg(any(windows, target_os = "macos"))]
+                                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                                 if !enabled && conn.phone_microphone.is_some() {
                                     conn.close_voice_call().await;
                                     conn.send(new_voice_call_request(false)).await;
@@ -4434,7 +4437,7 @@ impl Connection {
                     }
                     _ => {}
                 },
-                #[cfg(any(windows, target_os = "macos"))]
+                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 Some(message::Union::PhoneMicrophonePacket(packet)) => {
                     if let Some(sink) = self.phone_microphone.as_ref().filter(|_| self.audio) {
                         if sink.packet(packet).is_err() {
@@ -5263,9 +5266,9 @@ impl Connection {
     }
 
     fn phone_microphone_active(&self) -> bool {
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         { self.phone_microphone.is_some() }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         { false }
     }
 
@@ -5275,7 +5278,7 @@ impl Connection {
                 use voice_call_response::MicrophoneError;
                 #[allow(unused_mut)]
                 let mut device_error = MicrophoneError::None;
-                #[cfg(any(windows, target_os = "macos"))]
+                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 if accepted && self.audio {
                     match super::phone_microphone::Sink::open().await {
                         Ok(sink) => self.phone_microphone = Some(sink),
@@ -5328,7 +5331,7 @@ impl Connection {
         self.voice_call_request_timestamp = None;
         let microphone = std::mem::take(&mut self.phone_microphone_requested) || self.lr.has_phone_microphone() || self.phone_microphone_active();
         if microphone {
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             { self.phone_microphone.take(); }
             self.send_to_cm(Data::CloseVoiceCall(String::new()));
             self.voice_calling = false;

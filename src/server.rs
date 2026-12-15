@@ -70,7 +70,7 @@ pub mod input_service {
     pub const NAME_WINDOW_FOCUS: &'static str = "";
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod phone_microphone;
 mod connection;
 pub(crate) use connection::ip_allowed;
