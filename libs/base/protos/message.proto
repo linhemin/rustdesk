@@ -111,6 +111,8 @@ message Features {
   bool port_forward_mux = 3;
   bool fixed_screen_fps = 4;
   bool video_bitrate_limit_kbps = 5;
+  bool video_experiments = 6;
+  bool video_latency_experiments = 7;
 }
 
 message CodecAbility {
@@ -687,6 +689,7 @@ message SupportedDecoding {
   Chroma prefer_chroma = 8;
   bool software_encoding = 9;
   bool prefer_hardware_encoding = 10;
+  bool prefer_realtime_vp9 = 11;
 }
 
 message OptionMessage {
@@ -719,6 +722,9 @@ message OptionMessage {
   // 0 is unchanged, -1 restores automatic pacing, 15..120 locks the target.
   int32 fixed_screen_fps = 20;
   uint32 video_bitrate_limit_kbps = 21;
+  BoolOption refine_still_images = 22;
+  BoolOption reuse_queued_keyframe = 23;
+  BoolOption short_h265_gop = 24;
 }
 
 message TestDelay {

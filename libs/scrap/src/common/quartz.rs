@@ -132,6 +132,13 @@ pub struct PixelBuffer<'a> {
     height: usize,
 }
 
+#[cfg(feature = "capture-diagnostics")]
+impl PixelBuffer<'_> {
+    pub fn capture_callback_elapsed(&self) -> Duration {
+        self.frame.callback_at.elapsed()
+    }
+}
+
 impl<'a> crate::TraitPixelBuffer for PixelBuffer<'a> {
     fn data(&self) -> &[u8] {
         &*self.frame

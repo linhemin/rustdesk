@@ -19,7 +19,7 @@
 // https://slhck.info/video/2017/03/01/rate-control.html
 
 use super::{display_service::check_display_changed, service::ServiceTmpl, video_qos::VideoQoS, *};
-#[cfg(all(windows, feature = "windows-video-diagnostics"))]
+#[cfg(feature = "video-diagnostics")]
 use crate::video_diagnostics;
 #[cfg(target_os = "linux")]
 use crate::common::SimpleCallOnReturn;
@@ -658,6 +658,8 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
     let requested_fps = vs.source.is_monitor().then(|| video_qos.auto_target_fps());
+    #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+    let short_h265_gop = vs.source.is_monitor() && video_qos.short_h265_gop();
     let mut quality = video_qos.ratio();
     let refine_first_image = video_qos.latest_quality() == Quality::Best;
     let record_incoming = config::option2bool(
@@ -676,6 +678,8 @@ fn run(vs: VideoService) -> ResultType<()> {
         vs.source,
         display_idx,
         requested_fps,
+        #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+        short_h265_gop,
     ) {
         Ok(result) => result,
         Err(err) => {
@@ -700,6 +704,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                 vs.source,
                 display_idx,
                 requested_fps,
+                #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+                short_h265_gop,
             )?
         }
     };
@@ -736,9 +742,9 @@ fn run(vs: VideoService) -> ResultType<()> {
         .build()?;
 
     let start = time::Instant::now();
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let (mut diagnostic, mut diagnostic_since) = (video_diagnostics::CaptureStats::default(), start);
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(all(windows, feature = "video-diagnostics"))]
     {
         scrap::dxgi::take_desktop_updates();
         scrap::dxgi::take_prefetched_frames();
@@ -837,17 +843,28 @@ fn run(vs: VideoService) -> ResultType<()> {
             &sp.name(),
         )?;
         let fixed_pacing = fixed_pacing && vs.source.is_monitor();
+        #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+        if let EncoderCfg::HWRAM(config) = &encoder_cfg {
+            if vs.source.is_monitor()
+                && config.name == "hevc_videotoolbox"
+                && short_h265_gop != VIDEO_QOS.lock().unwrap().short_h265_gop()
+                && refresh_allowed(first_frame, encoder_warmed_up, encoder.latency_free())
+            {
+                log::info!("switch to change the H.265 keyframe interval");
+                bail!("SWITCH");
+            }
+        }
         let observe = uncapped;
         if observe_auto_bitrate != observe {
             c.take_source_updates();
             encode_budget = Default::default();
             observe_auto_bitrate = observe;
         }
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         if vs.source.is_monitor() && diagnostic_since.elapsed() >= Duration::from_secs(1) {
             diagnostic.report(
                 display_idx,
-                c.is_gdi(),
+                video_diagnostics::CaptureBackend::screen(c.capturer.as_ref()),
                 codec_format,
                 encoder.is_hardware(),
                 encoder.bitrate(),
@@ -871,7 +888,12 @@ fn run(vs: VideoService) -> ResultType<()> {
             bail!("SWITCH");
         }
         let negotiated = Encoder::negotiated_encoder();
-        if (codec_format, encoder_cfg.is_software_h26x()) != negotiated {
+        if (
+            codec_format,
+            encoder_cfg.is_software_h26x(),
+            matches!(encoder_cfg, EncoderCfg::VPXRealtime(_)),
+        ) != negotiated
+        {
             log::info!(
                 "switch due to codec changed, {:?} -> {:?}",
                 codec_format,
@@ -924,12 +946,15 @@ fn run(vs: VideoService) -> ResultType<()> {
         } else {
             spf
         };
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
-        let (capturing_gdi, capture_started) = (c.is_gdi(), Instant::now());
+        #[cfg(feature = "video-diagnostics")]
+        let (capture_backend, capture_started) = (
+            video_diagnostics::CaptureBackend::screen(c.capturer.as_ref()),
+            Instant::now(),
+        );
         let captured = c.frame(capture_timeout);
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         diagnostic.capture(
-            capturing_gdi,
+            capture_backend,
             captured.as_ref().map(|frame| frame.valid()).map_err(|e| e.kind()),
             capture_started.elapsed(),
         );
@@ -937,6 +962,10 @@ fn run(vs: VideoService) -> ResultType<()> {
             Ok(frame) => {
                 let valid = frame.valid();
                 if valid {
+                    #[cfg(all(target_os = "macos", feature = "video-diagnostics"))]
+                    if let scrap::Frame::PixelBuffer(pixel_buffer) = &frame {
+                        diagnostic.capture_callback(pixel_buffer.capture_callback_elapsed());
+                    }
                     let screenshot_key = (vs.source, display_idx);
                     let screenshot = SCREENSHOTS.lock().unwrap().remove(&screenshot_key);
                     if let Some(mut screenshot) = screenshot {
@@ -986,10 +1015,10 @@ fn run(vs: VideoService) -> ResultType<()> {
 
                     let work_started =
                         (dxgi_encode_budget || observe_auto_bitrate).then(Instant::now);
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     let convert_started = Instant::now();
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     diagnostic.conversion(convert_started.elapsed());
                     let result = handle_one_frame(
                         display_idx,
@@ -1004,7 +1033,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     diagnostic.encode.record(result.encode_outcome, result.encode_us);
                     if let Some(started) = work_started {
                         encode_budget.record(
@@ -1034,6 +1063,7 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         match res {
             Err(ref e) if e.kind() == WouldBlock => {
+                let mut refine_once = false;
                 #[cfg(windows)]
                 if !c.is_gdi()
                     && dxgi_first_frame_expired(dxgi_first_frame_started, Instant::now())
@@ -1080,7 +1110,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     diagnostic.encode.record(result.encode_outcome, result.encode_us);
                     pending_vpx.on_retry(result.vpx_no_output);
                     pending_hardware.on_output(result.last_output_pts);
@@ -1091,7 +1121,12 @@ fn run(vs: VideoService) -> ResultType<()> {
                     send_counter += 1;
                 } else if vs.source.is_monitor()
                     && settled_quality.waiting(now).is_some_and(|waiting| {
-                        VIDEO_QOS.lock().unwrap().settled_quality_ready(waiting)
+                        let mut qos = VIDEO_QOS.lock().unwrap();
+                        if qos.settled_quality_ready(waiting) {
+                            return true;
+                        }
+                        refine_once = cfg!(target_os = "macos") && qos.still_refinement_ready();
+                        refine_once
                     })
                 {
                     let sent = settled_quality::send(
@@ -1104,8 +1139,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                         (capture_width, capture_height),
                         &mut frame_controller,
                     )?;
-                    settled_quality.on_attempt(now, sent);
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    settled_quality.on_attempt(now, sent && !refine_once);
+                    #[cfg(feature = "video-diagnostics")]
                     if sent {
                         diagnostic.settled_quality_refresh();
                     }
@@ -1168,7 +1203,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                 break;
             }
         }
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         if !frame_controller.send_conn_ids.is_empty() {
             diagnostic.ack_wait(
                 wait_begin.elapsed(),
@@ -1218,7 +1253,7 @@ impl Raii {
 
 impl Drop for Raii {
     fn drop(&mut self) {
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         if self.name.starts_with(VideoSource::Monitor.service_name_prefix()) {
             video_diagnostics::clear_capture(self.display_idx);
         }
@@ -1244,6 +1279,7 @@ fn setup_encoder(
     source: VideoSource,
     display_idx: usize,
     requested_fps: Option<u32>,
+    #[cfg(all(target_os = "macos", feature = "hwcodec"))] short_h265_gop: bool,
 ) -> ResultType<(
     Encoder,
     EncoderCfg,
@@ -1261,7 +1297,8 @@ fn setup_encoder(
             last_portable_service_running,
             source,
         );
-        if matches!(&encoder_cfg, EncoderCfg::VPX(config) if config.codec == VpxVideoCodecId::VP9)
+        if matches!(&encoder_cfg, EncoderCfg::VPX(config) | EncoderCfg::VPXRealtime(config)
+            if config.codec == VpxVideoCodecId::VP9)
             && !Encoder::can_fallback_to_vp9()
         {
             bail!("No common video codec for this stream");
@@ -1277,7 +1314,18 @@ fn setup_encoder(
         Encoder::set_fallback(&encoder_cfg);
         let codec_format = Encoder::negotiated_codec();
         let use_i444 = Encoder::use_i444(&encoder_cfg);
-        match Encoder::new_with_fps(encoder_cfg.clone(), use_i444, requested_fps) {
+        #[cfg(all(target_os = "macos", feature = "hwcodec"))]
+        let experimental = if short_h265_gop {
+            pending_frame::open_h265_keyframe_experiment(&mut encoder_cfg, requested_fps)
+        } else {
+            None
+        };
+        #[cfg(not(all(target_os = "macos", feature = "hwcodec")))]
+        let experimental = None;
+        match experimental.map_or_else(
+            || Encoder::new_with_fps(encoder_cfg.clone(), use_i444, requested_fps),
+            Ok,
+        ) {
             Ok(encoder) => {
                 let recorder = get_recorder(record_incoming, display_idx, source == VideoSource::Camera);
                 return Ok((encoder, encoder_cfg, codec_format, use_i444, recorder));
@@ -1307,7 +1355,7 @@ fn get_encoder_config(
     Encoder::update(scrap::codec::EncodingUpdate::Check);
     // https://www.wowza.com/community/t/the-correct-keyframe-interval-in-obs-studio/95162
     let keyframe_interval = if record { Some(240) } else { None };
-    let (negotiated_codec, _software_h26x) = Encoder::negotiated_encoder();
+    let (negotiated_codec, _software_h26x, realtime_vp9) = Encoder::negotiated_encoder();
     match negotiated_codec {
         CodecFormat::H264 | CodecFormat::H265 => {
             #[cfg(feature = "vram")]
@@ -1358,17 +1406,24 @@ fn get_encoder_config(
                 keyframe_interval,
             })
         }
-        format @ (CodecFormat::VP8 | CodecFormat::VP9) => EncoderCfg::VPX(VpxEncoderConfig {
-            width: c.width as _,
-            height: c.height as _,
-            quality,
-            codec: if format == CodecFormat::VP8 {
-                VpxVideoCodecId::VP8
+        format @ (CodecFormat::VP8 | CodecFormat::VP9) => {
+            let config = VpxEncoderConfig {
+                width: c.width as _,
+                height: c.height as _,
+                quality,
+                codec: if format == CodecFormat::VP8 {
+                    VpxVideoCodecId::VP8
+                } else {
+                    VpxVideoCodecId::VP9
+                },
+                keyframe_interval,
+            };
+            if realtime_vp9 && format == CodecFormat::VP9 {
+                EncoderCfg::VPXRealtime(config)
             } else {
-                VpxVideoCodecId::VP9
-            },
-            keyframe_interval,
-        }),
+                EncoderCfg::VPX(config)
+            }
+        }
         CodecFormat::AV1 => EncoderCfg::AOM(AomEncoderConfig {
             width: c.width as _,
             height: c.height as _,
@@ -1513,12 +1568,12 @@ fn handle_one_frame(
     let mut last_output_pts = None;
     let first = *first_frame;
     *first_frame = false;
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let encode_started = Instant::now();
     let encoded = encoder.encode_to_message(frame, ms);
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let encode_us = encode_started.elapsed().as_micros() as u64;
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     let encode_outcome = video_diagnostics::EncodeOutcome::from_result(&encoded);
     match encoded {
         Ok(mut vf) => {
@@ -1581,9 +1636,9 @@ fn handle_one_frame(
         send_conn_ids,
         vpx_no_output,
         last_output_pts,
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         encode_outcome,
-        #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+        #[cfg(feature = "video-diagnostics")]
         encode_us,
     })
 }

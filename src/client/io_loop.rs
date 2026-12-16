@@ -108,7 +108,7 @@ pub struct Remote<T: InvokeUiSession> {
     video_delivery: super::video_delivery::DeliveryWindow,
     #[cfg(all(target_os = "ios", feature = "p2p-remote-diagnostics"))]
     p2p_test: crate::p2p_remote_diagnostics::ios::Round,
-    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+    #[cfg(feature = "video-diagnostics")]
     video_diagnostic: Arc<crate::video_diagnostics::ReceiveStats>,
     video_format: CodecFormat,
     elevation_requested: bool,
@@ -191,7 +191,7 @@ impl<T: InvokeUiSession> Remote<T> {
             video_delivery: Default::default(),
             #[cfg(all(target_os = "ios", feature = "p2p-remote-diagnostics"))]
             p2p_test: Default::default(),
-            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+            #[cfg(feature = "video-diagnostics")]
             video_diagnostic: Default::default(),
             video_format: CodecFormat::Unknown,
             stop_voice_call_sender: None,
@@ -374,7 +374,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut status_timer =
                     crate::rustdesk_interval(time::interval(Duration::new(1, 0)));
                 let mut fps_instant = Instant::now();
-                #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                #[cfg(feature = "video-diagnostics")]
                 let mut diagnostic_transport = stream_type;
 
                 // A fast relay can finish before the offer's authenticated key exchange.
@@ -577,7 +577,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 direct = transport.is_some();
                                 #[cfg(all(target_os = "ios", feature = "p2p-remote-diagnostics"))]
                                 self.p2p_test.set_path(transport.unwrap_or(stream_type), direct);
-                                #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                                #[cfg(feature = "video-diagnostics")]
                                 {
                                     diagnostic_transport = transport.unwrap_or(stream_type);
                                 }
@@ -669,9 +669,9 @@ impl<T: InvokeUiSession> Remote<T> {
                                 continue;
                             }
                             fps_instant = Instant::now();
-                            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                            #[cfg(feature = "video-diagnostics")]
                             if !self.video_threads.is_empty() {
-                                self.video_diagnostic.report(elapsed, diagnostic_transport);
+                                self.video_diagnostic.report(elapsed, diagnostic_transport, direct);
                             }
                             let mut speed = self.data_count.swap(0, Ordering::Relaxed);
                             speed = speed * 1000 / elapsed as usize;
@@ -2106,12 +2106,15 @@ impl<T: InvokeUiSession> Remote<T> {
                         None => 0,
                     };
                     self.video_delivery.frame(data.len(), frames, depth);
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
-                    {
-                        self.video_diagnostic.received.fetch_add(frames as u64, Ordering::Relaxed);
-                        self.video_diagnostic.decode_queue_max.fetch_max(depth as u64, Ordering::Relaxed);
-                    }
-                    if Self::contains_key_frame(&vf) {
+                    #[cfg(feature = "video-diagnostics")]
+                    self.video_diagnostic.record_received(data.len(), frames, depth);
+                    let is_keyframe = Self::contains_key_frame(&vf);
+                    #[cfg(any(windows, feature = "video-diagnostics"))]
+                    let vf = client::QueuedVideoFrame {
+                        frame: vf,
+                        queued_at: std::time::Instant::now(),
+                    };
+                    if is_keyframe {
                         thread
                             .video_sender
                             .send(MediaData::VideoFrame(Box::new(vf)))
@@ -2119,7 +2122,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     } else {
                         let video_queue = thread.video_queue.read().unwrap();
                         if video_queue.force_push(vf).is_some() {
-                            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                            #[cfg(feature = "video-diagnostics")]
                             self.video_diagnostic.overwritten.fetch_add(1, Ordering::Relaxed);
                             drop(video_queue);
                             self.handler.refresh_video(display as _);
@@ -2940,7 +2943,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     _ => {}
                 },
                 Some(message::Union::TestDelay(mut t)) => {
-                    #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+                    #[cfg(feature = "video-diagnostics")]
                     crate::video_diagnostics::receive_peer_report(
                         &mut t,
                         self.is_connected && peer.is_secured()
@@ -3468,7 +3471,7 @@ impl<T: InvokeUiSession> Remote<T> {
             self.chroma.clone(),
             discard_queue,
             decoded_counter,
-            #[cfg(all(windows, feature = "windows-video-diagnostics"))]
+            #[cfg(feature = "video-diagnostics")]
             self.video_diagnostic.clone(),
             move |display: usize,
                   data: &mut scrap::ImageRgb,
@@ -3708,7 +3711,7 @@ struct FpsControl {
 }
 
 struct VideoThread {
-    video_queue: Arc<RwLock<ArrayQueue<VideoFrame>>>,
+    video_queue: Arc<RwLock<ArrayQueue<client::QueuedVideoFrame>>>,
     video_sender: MediaSender,
     decode_fps: Arc<RwLock<Option<usize>>>,
     frame_count: Arc<RwLock<usize>>,

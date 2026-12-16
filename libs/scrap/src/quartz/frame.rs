@@ -7,10 +7,14 @@ pub struct Frame {
     inner: &'static [u8],
     bgra: &'static [u8],
     bgra_stride: usize,
+    #[cfg(feature = "capture-diagnostics")]
+    pub(crate) callback_at: std::time::Instant,
 }
 
 impl Frame {
     pub unsafe fn new(surface: IOSurfaceRef) -> Frame {
+        #[cfg(feature = "capture-diagnostics")]
+        let callback_at = std::time::Instant::now();
         CFRetain(surface);
         IOSurfaceIncrementUseCount(surface);
 
@@ -26,6 +30,8 @@ impl Frame {
             inner,
             bgra: &[],
             bgra_stride: 0,
+            #[cfg(feature = "capture-diagnostics")]
+            callback_at,
         }
     }
 

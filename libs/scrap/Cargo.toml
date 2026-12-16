@@ -26,6 +26,7 @@ linux-pkg-config = ["dep:pkg-config"]
 hwcodec = ["dep:hwcodec"]
 vram = ["hwcodec/vram"]
 dxgi-diagnostics = []
+capture-diagnostics = []
 
 [dependencies]
 cfg-if = "1.0"
