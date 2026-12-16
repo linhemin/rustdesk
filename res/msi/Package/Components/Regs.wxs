@@ -64,6 +64,9 @@
 					<RegistryValue Type="string" Name="InstallLocation" Value="[INSTALLFOLDER_INNER]" />
 					<RegistryValue Type="integer" Name="WindowsInstaller" Value="1" />
 					<RegistryValue Type="string" Name="MsiProductCode" Value="[ProductCode]" KeyPath="yes" />
+					<?ifdef VBCable ?>
+					<RegistryValue Type="string" Name="InstallVBCable" Value="[INSTALLVBCABLE]" />
+					<?endif?>
 					<!--$InstallStateStart$-->
 					<!--$InstallStateEnd$-->
 				</RegistryKey>

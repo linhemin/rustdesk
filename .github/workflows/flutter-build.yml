@@ -495,6 +495,7 @@ jobs:
         run: |
           pushd ./res/msi
           python preprocess.py --arp -d ../../rustdesk
+          if ($LASTEXITCODE -ne 0) { throw 'MSI payload preparation failed' }
           nuget restore msi.sln
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
@@ -533,6 +534,7 @@ jobs:
           }
           pushd ./res/msi
           python preprocess.py --arp --template --revision-version 0 -d ../../rustdesk-msi-template --app-name RDAPPNAM
+          if ($LASTEXITCODE -ne 0) { throw 'MSI payload preparation failed' }
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -t:clean -p:Configuration=Release -p:Platform=$msiPlatform
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
@@ -1185,6 +1187,41 @@ jobs:
           codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict rustdesk-${{ env.VERSION }}.dmg -vvv
           # notarize the rustdesk-${{ env.VERSION }}.dmg
           rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json  --staple rustdesk-${{ env.VERSION }}.dmg
+
+      - name: Build macOS installer with phone microphone support
+        if: env.UPLOAD_ARTIFACT == 'true'
+        env:
+          MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
+          ARCH: ${{ matrix.job.arch }}
+        run: |
+          app=./flutter/build/macos/Build/Products/Release/RustDesk.app
+          pkg="rustdesk-${VERSION}-${ARCH}.pkg"
+          if [[ -z "$MACOS_P12_BASE64" ]]; then
+            bash .github/scripts/sign-macos-app.sh "$app" - flutter/macos/Runner/Release.entitlements
+          fi
+          bash res/macos/build-pkg.sh "$app" "$pkg"
+          if [[ -n "$MACOS_INSTALLER_IDENTITY" ]]; then
+            rcodesign notary-submit --api-key-path "$GITHUB_WORKSPACE/rustdesk.json" --staple "$pkg"
+            pkgutil --check-signature "$pkg"
+            echo 'PKG_PUBLISH=true' >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload macOS installer
+        if: env.UPLOAD_ARTIFACT == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rustdesk-installer-${{ matrix.job.arch }}
+          path: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.pkg
+          if-no-files-found: error
+
+      - name: Publish notarized macOS installer
+        if: env.PKG_PUBLISH == 'true'
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        with:
+          prerelease: true
+          tag_name: ${{ env.TAG_NAME }}
+          files: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.pkg
+          fail_on_unmatched_files: true
 
       - name: Rename rustdesk
         if: env.UPLOAD_ARTIFACT == 'true'

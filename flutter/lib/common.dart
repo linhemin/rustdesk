@@ -3274,12 +3274,45 @@ Future<bool> callMainCheckSuperUserPermission() async {
   return checked;
 }
 
+Future<bool> macBackgroundServiceReady({bool wakeAgent = false}) async {
+  if (!isMacOS || !bind.mainIsInstalledDaemon(prompt: false)) return false;
+  return macServiceRunning(appName, wakeAgent: wakeAgent);
+}
+
+bool _changingMacService = false;
+
 Future<void> start_service(bool is_start) async {
-  bool checked = !bind.mainIsInstalled() ||
-      !isMacOS ||
-      await callMainCheckSuperUserPermission();
-  if (checked) {
-    mainSetBoolOption(kOptionStopService, !is_start);
+  if (!isMacOS || !bind.mainIsInstalled()) {
+    await mainSetBoolOption(kOptionStopService, !is_start);
+    return;
+  }
+  if (_changingMacService || bind.isOutgoingOnly()) return;
+  _changingMacService = true;
+  try {
+    final stopped = await mainGetBoolOption(kOptionStopService);
+    final changingState = is_start == stopped;
+    if (changingState && !await callMainCheckSuperUserPermission()) {
+      return;
+    }
+    if (!is_start) {
+      if (stopped) return;
+      // The legacy single-option stop path removes both launchd jobs.
+      // Apply the same stop flag through the server's options transaction.
+      final options =
+          jsonDecode(bind.mainGetOptionsSync()) as Map<String, dynamic>;
+      options[kOptionStopService] = 'Y';
+      await bind.mainSetOptions(json: jsonEncode(options));
+      return;
+    }
+    if (stopped) await mainSetBoolOption(kOptionStopService, false);
+    if (!await macBackgroundServiceReady(wakeAgent: true)) {
+      bind.mainIsInstalledDaemon(prompt: true);
+    }
+  } catch (error) {
+    debugPrint('Could not update the macOS service: $error');
+    showToast(translate('Failed'));
+  } finally {
+    _changingMacService = false;
   }
 }
 

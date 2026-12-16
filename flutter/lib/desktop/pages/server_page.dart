@@ -927,13 +927,21 @@ class _CmControlPanel extends StatelessWidget {
                           color: WorkspaceStyle.success(context),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          isWindows ? 'CABLE Output' : 'VB-Cable',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: WorkspaceStyle.success(context),
+                        Flexible(
+                          child: Text(
+                            isLinux
+                                ? 'RustDesk-Phone-Microphone'
+                                : isWindows
+                                    ? 'CABLE Output'
+                                    : 'VB-Cable',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: WorkspaceStyle.success(context),
+                            ),
                           ),
                         ),
                       ],

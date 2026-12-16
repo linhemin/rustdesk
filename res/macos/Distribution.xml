@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>RustDesk</title>
+    <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+    <options customize="allow" require-scripts="true" rootVolumeOnly="true" hostArchitectures="@ARCH@"/>
+    <volume-check><allowed-os-versions><os-version min="@MINIMUM@"/></allowed-os-versions></volume-check>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <license file="license.html" mime-type="text/html"/>
+    <script><![CDATA[
+        function needsCable() {
+            var path = '/Library/Audio/Plug-Ins/HAL/VBCable.driver/Contents/';
+            var info = system.files.plistAtPath(path + 'Info.plist');
+            return !info || info.CFBundleIdentifier !== 'com.vbaudio.vbcable' ||
+                system.compareVersions(info.CFBundleShortVersionString, '1.0.8') < 0 ||
+                !system.files.fileExistsAtPath(path + 'MacOS/VBCable') ||
+                !system.files.fileExistsAtPath(path + 'Resources/VBCableAgent') ||
+                !system.files.fileExistsAtPath('/Library/LaunchDaemons/com.vbaudio.vbcableagent.plist');
+        }
+    ]]></script>
+    <choices-outline>
+        <line choice="app"/>
+        <line choice="cable"/>
+    </choices-outline>
+    <choice id="app" title="RustDesk" start_enabled="false" start_selected="true">
+        <pkg-ref id="com.carriez.rustdesk.app"/>
+    </choice>
+    <choice id="cable" title="VB-CABLE · 手机麦克风 / Phone microphone" start_selected="needsCable()"
+            description="安装或修复 VB-Audio 虚拟音频设备。Install or repair VB-CABLE. Audio will briefly pause.">
+        <pkg-ref id="com.vbaudio.vbcable"/>
+        <pkg-ref id="com.carriez.rustdesk.audio-check"/>
+    </choice>
+    <pkg-ref id="com.carriez.rustdesk.app" version="@VERSION@" auth="root">RustDesk.pkg</pkg-ref>
+    <pkg-ref id="com.carriez.rustdesk.app"><must-close><app id="com.carriez.rustdesk"/></must-close></pkg-ref>
+    <pkg-ref id="com.vbaudio.vbcable" version="1.0.8" auth="root">vb-cable.pkg</pkg-ref>
+    <pkg-ref id="com.vbaudio.vbcable"><must-close><app id="com.vbaudio.vbcablecontrolpanel"/></must-close></pkg-ref>
+    <pkg-ref id="com.carriez.rustdesk.audio-check" version="@VERSION@" auth="root">verify.pkg</pkg-ref>
+    <product id="com.carriez.rustdesk.installer" version="@VERSION@"/>
+</installer-gui-script>

@@ -11,6 +11,22 @@ This project is mainly derived from <https://github.com/MediaPortal/MediaPortal-
 
 Run `msiexec /i package.msi /l*v install.log` to record the log.
 
+## Phone microphone
+
+The normal x64 and ARM64 MSI builds include the standard [VB-CABLE](https://www.vb-cable.com/) package from VB-Audio.
+VB-CABLE is donationware. Contributions are welcome. Review [VB-Audio's distribution and professional licensing terms](https://vb-audio.com/Services/licensing.htm) before deployment.
+
+The preprocessor downloads Pack46 or reads the ZIP specified by `RUSTDESK_VBCABLE_ARCHIVE`.
+It checks the pinned SHA-256 and uses Windows SDK SignTool to verify the INF and both driver binaries against the catalog.
+Builds with `--without-vb-cable`, outgoing-only clients and builds with a separate RustDesk microphone driver use a clean distribution directory without VB-CABLE.
+
+On Windows 10 build 17763 or later the driver is selected by default. Clear the checkbox or use `INSTALLVBCABLE=0` to opt out.
+Upgrades remember the choice. To add or restore a missing driver, run `msiexec /i package.msi INSTALLVBCABLE=1 REINSTALL=ALL REINSTALLMODE=amus` with the same installed MSI, or install a newer MSI with `INSTALLVBCABLE=1`.
+After a restart, check for **CABLE Input** under playback and select **CABLE Output** in the recording app.
+RustDesk does not change audio defaults or remove the shared device on uninstall.
+
+Run `python -m unittest test_vb_cable` from this directory to exercise the packaging defaults.
+
 ## Usage
 
 1. Put the custom dialog bitmaps in "Resources" directory. The supported bitmaps are `['WixUIBannerBmp', 'WixUIDialogBmp', 'WixUIExclamationIco', 'WixUIInfoIco', 'WixUINewIco', 'WixUIUpIco']`.

@@ -39,7 +39,18 @@
 		<CustomAction Id="InstallPrinter.SetParam" Return="check" Property="InstallPrinter" Value="[ProductName]|[INSTALLFOLDER_INNER]" />
 		<CustomAction Id="UninstallPrinter.SetParam" Return="check" Property="UninstallPrinter" Value="[ProductName]" />
         <?ifdef VBCable ?>
-        <Property Id="INSTALLVBCABLE" Value="1" Secure="yes" />
+        <Property Id="INSTALLVBCABLE" Secure="yes" />
+        <Property Id="RD_CABLE_OS_BUILD" Secure="yes">
+            <RegistrySearch Id="FindCableWindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Bitness="always64" />
+        </Property>
+        <Property Id="RD_SAVED_CABLE" Secure="yes">
+            <RegistrySearch Id="FindCableChoice" Root="HKLM" Key="Software\$(var.Product)\InstallState\$(var.Product)" Name="InstallVBCable" Type="raw" />
+        </Property>
+        <SetProperty Action="DefaultVBCable" Id="INSTALLVBCABLE" Value="1" After="AppSearch" Sequence="first"
+                     Condition='NOT INSTALLVBCABLE AND NOT (RD_SAVED_CABLE="0") AND RD_CABLE_OS_BUILD &gt;= 17763 AND NOT (CC_CONNECTION_TYPE="outgoing")' />
+        <SetProperty Action="ClearVBCableCheckbox" Id="INSTALLVBCABLE" Value="" After="DefaultVBCable" Sequence="first" Condition='INSTALLVBCABLE="0"' />
+        <SetProperty Action="SaveVBCableOptOut" Id="INSTALLVBCABLE" Value="0" Before="WriteRegistryValues" Sequence="execute"
+                     Condition='NOT INSTALLVBCABLE AND RD_CABLE_OS_BUILD &gt;= 17763 AND NOT (CC_CONNECTION_TYPE="outgoing")' />
         <CustomAction Id="InstallVBCable" DllEntry="InstallVBCable" BinaryRef="Custom_Actions_Dll" Execute="commit" Impersonate="no" Return="check" />
         <CustomAction Id="SetVBCablePath" Property="InstallVBCable" Value="[INSTALLFOLDER_INNER]third-party\VB-CABLE\vbMmeCable64_win10.inf" />
         <?endif?>
@@ -55,8 +66,8 @@
         <?endif?>
         <InstallExecuteSequence>
             <?ifdef VBCable ?>
-            <Custom Action="SetVBCablePath" Before="InstallVBCable" Condition='INSTALLVBCABLE="1" AND NOT REMOVE' />
-            <Custom Action="InstallVBCable" Before="InstallFinalize" Condition='INSTALLVBCABLE="1" AND NOT REMOVE' />
+            <Custom Action="SetVBCablePath" Before="InstallVBCable" Condition='INSTALLVBCABLE="1" AND NOT REMOVE AND RD_CABLE_OS_BUILD &gt;= 17763 AND NOT (CC_CONNECTION_TYPE="outgoing")' />
+            <Custom Action="InstallVBCable" Before="InstallFinalize" Condition='INSTALLVBCABLE="1" AND NOT REMOVE AND RD_CABLE_OS_BUILD &gt;= 17763 AND NOT (CC_CONNECTION_TYPE="outgoing")' />
             <?endif?>
             <?ifdef PhoneMicrophone ?>
             <Custom Action="DetectPhoneMicrophone" Before="RollbackPhoneMicrophone" Condition="RD_MIC_OS_BUILD &gt;= 22000 AND NOT REMOVE" />
